@@ -1,6 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
-import { createCinemaCall } from "./call.js";
+import { createCinemaCall } from "./call.js?v=20261225-stable";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -25,7 +25,7 @@ const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null
   pendingPlay:false,subtitleNames:[],chatOpen:false,chatUnread:0,chatLastId:0,
   chatSeenIds:new Set(),chatSending:false,chatLoading:false,skipBusy:false,
   mode:null,lobby:null,lobbyRenderKey:"",lobbyEntering:false,lobbyPolling:false,
-  soloLastSaved:0, lobbyLeaving:false };
+  soloLastSaved:0, lobbyLeaving:false, lobbyMismatchSince:0 };
 let toastTimer=null;
 const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona}),notify:inform,iceServers:CALL_ICE_SERVERS});
 
@@ -40,6 +40,7 @@ function show(view){
     $(id).hidden=id!==view;
   $("topActions").hidden=view==="loginView"||view==="loadingView";
   document.body.dataset.screen=view;
+  if(view!=="watchView")$("theatre").classList.remove("theatre-expanded");
   document.body.dataset.mode=state.mode||"";
   if(state.mode==="together"&&(view==="watchView"||view==="lobbyView")){
     cinemaCall.moveTo(view==="watchView"?$("watchCallDock"):$("lobbyCallDock"));
@@ -67,7 +68,7 @@ function updatePlayerIndicators(){
   );
   const muted=player.muted||player.volume===0;
   const pip=!!document.pictureInPictureElement;
-  const fullscreen=!!document.fullscreenElement||!!player.webkitDisplayingFullscreen;
+  const fullscreen=!!document.fullscreenElement||!!player.webkitDisplayingFullscreen||$("theatre").classList.contains("theatre-expanded");
   const captions=$("captionsBtn"),mute=$("muteBtn"),pipButton=$("pipBtn"),full=$("fullscreenBtn");
   captions.classList.toggle("active",cc);
   captions.setAttribute("aria-pressed",String(cc));
@@ -551,9 +552,10 @@ async function startSolo(movie){
 let lobbyQueue=Promise.resolve();
 async function callLobby(action="status",movie=null){
   const request=async()=>{
-    const {data,error}=await db.rpc("cinema_lobby_action",{
-      p_action:action,p_movie:movie
-    });
+    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);
+    let data,error;
+    try{({data,error}=await db.rpc("cinema_lobby_action",{p_action:action,p_movie:movie}).abortSignal(controller.signal));}
+    finally{clearTimeout(timeout);}
     if(error)throw error;
     return data;
   };
@@ -570,6 +572,7 @@ function renderLobby(){
   if(!lobby||state.mode!=="together")return;
   const partner=state.persona==="Kittu"?"Subbu":"Kittu";
   const together=!!lobby.kittu_here&&!!lobby.subbu_here;
+  cinemaCall.setLobbyPresent(together);
   $("lobbyKittu").classList.toggle("present",!!lobby.kittu_here);
   $("lobbySubbu").classList.toggle("present",!!lobby.subbu_here);
   $("lobbyKittuStatus").textContent=lobby.kittu_here?"Here with you":"Not here yet";
@@ -660,11 +663,15 @@ async function receiveLobby(data){
      !$("lobbyView").hidden&&!state.joining){
     await enterCinema();
   }else if(data?.phase!=="watching"&&!$("watchView").hidden&&state.room){
-    await leaveCinema();
-    show("lobbyView");
-    renderLobby();
-    inform("Your partner left the screening. Waiting in the lobby.");
-  }
+    // A stale or interrupted lobby response must not eject an already-started movie.
+    // Require a sustained authoritative change, and keep the current screen during recovery.
+    if(!state.lobbyMismatchSince)state.lobbyMismatchSince=Date.now();
+    if(Date.now()-state.lobbyMismatchSince>=45000&&data?.joined&&!data?.selected_path){
+      state.lobbyMismatchSince=0;
+      await leaveCinema();show("lobbyView");renderLobby();
+      inform("Your partner left the screening. Waiting in the lobby.");
+    }
+  }else state.lobbyMismatchSince=0;
 }
 async function enterLobby({openCall=false}={}){
   if(state.lobbyEntering)return;
@@ -710,15 +717,14 @@ async function pollLobby(heartbeat=false){
     ($("watchView").hidden && $("lobbyView").hidden))return;
   state.lobbyPolling=true;
   try{
-    const data=await callLobby(heartbeat?"heartbeat":"status");
+    // Every status request is now a server-side heartbeat for a verified lobby seat.
+    const data=await callLobby("status");
     if(state.lobbyLeaving||state.mode!=="together")return;
     if(!data?.joined && !$("lobbyView").hidden){
       await disconnectLobbyCall();
       await receiveLobby(await callLobby("join"));
     }else if(!data?.joined&&!$("watchView").hidden){
-      await disconnectLobbyCall();
-      await leaveCinema();
-      show("lobbyView");
+      // Recover the lobby seat first; do not tear down playback or the call on a missed heartbeat.
       await receiveLobby(await callLobby("join"));
     }else await receiveLobby(data);
   }catch(err){
@@ -746,7 +752,7 @@ async function enterCinema(){
     const room=await fetchRoom(id);
     if(room.library_path!==lobby.selected_path)
       throw Error("The selected film changed. Return to the lobby.");
-    state.room=room;state.revision=-1;state.sourcePath=null;
+    state.room=room;state.revision=-1;state.sourcePath=null;state.lobbyMismatchSince=0;
     try{sessionStorage.setItem("cinema-open-watch","1");}catch(_){}
     show("watchView");
     $("backHomeBtn").textContent="← Leave screening";
@@ -754,9 +760,10 @@ async function enterCinema(){
     await refreshMovies();
     await applyRoom({...room});
     setChatOpen(false);
-    await loadChatHistory(id);
-    await subscribeCinema(id);
-    await loadNewChat(id);
+    // Chat and Realtime are recoverable enhancements. Their failures never close the movie.
+    loadChatHistory(id).catch(err=>console.warn("Chat:",err));
+    subscribeCinema(id).catch(err=>console.warn("Realtime:",err));
+    loadNewChat(id).catch(err=>console.warn("Chat:",err));
   }catch(err){
     inform(err?.message||"Couldn't open the cinema.");
     if(state.room)await leaveCinema();
@@ -766,6 +773,7 @@ async function enterCinema(){
 }
 async function leaveCinema(){
   if(state.mode==="solo")storeSoloProgress(true);
+  state.lobbyMismatchSince=0;
   resetPlayerControls();
   try{sessionStorage.removeItem("cinema-open-watch");}catch(_){}
   setChatOpen(false);
@@ -954,6 +962,10 @@ async function connectLobbyCall(){
         try{await channel.track({id:state.user.id,persona:state.persona});}catch(err){console.warn("Call presence:",err);}
       }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
         cinemaCall.setReady(false);
+        if(status==="CLOSED"){
+          state.callChannel=null;
+          db.removeChannel(channel).catch(console.warn);
+        }
         console.warn("Call channel:",status,error?.message);
       }
     });
@@ -991,6 +1003,7 @@ async function subscribeCinema(id){
       try{await applyRoom(await fetchRoom(id));}catch(err){console.warn(err);}
       loadNewChat(id).catch(err=>console.warn("Chat refresh:",err));
     }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
+      if(status==="CLOSED"){state.channel=null;db.removeChannel(channel).catch(console.warn);}
       $("connectionState").classList.remove("connected");
       $("connectionText").textContent="Reconnecting…";
       console.warn("Realtime:",error?.message);
@@ -1146,15 +1159,17 @@ async function keepWatching(){
   state.heartbeat=true;
   try{
     const {data:alive,error}=await db.rpc("keep_watch_seat",{p_room_id:state.room.id});
-    if(error||!alive){
+    if(error)throw error;
+    if(!alive){
       const {error:rejoinError}=await db.rpc("enter_shared_cinema");
       if(rejoinError)throw rejoinError;
     }
+    if(!state.channel&&state.room)subscribeCinema(state.room.id).catch(console.warn);
   }catch(err){
-    inform(err?.message||"Connection lost. Rejoin to keep watching.");
-    if(state.room)await leaveCinema();
-    show("lobbyView");
-    renderLobby();
+    // The next heartbeat retries without navigating or unloading the movie.
+    console.warn("Watch heartbeat:",err?.message||err);
+    $("connectionState").classList.remove("connected");
+    $("connectionText").textContent="Reconnecting…";
   }finally{state.heartbeat=false;}
 }
 async function updatePresenceFromStatus(){
@@ -1250,16 +1265,16 @@ function bindEvents(){
     revealPlayerControls();
   });
   $("fullscreenBtn").addEventListener("click",()=>{
-    revealPlayerControls();
-    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-    else if($("playerShell").parentElement.requestFullscreen){
-      $("playerShell").parentElement.requestFullscreen().catch(()=>inform("Fullscreen isn't supported here."));
-    }else if(player.webkitEnterFullscreen){
-      if(state.mode==="together"&&!$("callPanel").hidden)inform("Native fullscreen hides the call panel. Close the panel first.");
-      else player.webkitEnterFullscreen();
-    }
-    else inform("Fullscreen isn't available on this device.");
+    revealPlayerControls();const theatre=$("theatre");
+    const expand=()=>{theatre.classList.add("theatre-expanded");updatePlayerIndicators();};
+    if(theatre.classList.contains("theatre-expanded")){theatre.classList.remove("theatre-expanded");updatePlayerIndicators();}
+    else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    else if(theatre.requestFullscreen)theatre.requestFullscreen().catch(()=>expand());
+    else if(state.mode==="together")expand();
+    else if(player.webkitEnterFullscreen)player.webkitEnterFullscreen();
+    else expand();
   });
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&$("theatre").classList.contains("theatre-expanded")){$("theatre").classList.remove("theatre-expanded");updatePlayerIndicators();}});
   if(!document.pictureInPictureEnabled || !player.requestPictureInPicture)$("pipBtn").hidden=true;
   $("pipBtn").addEventListener("click",async()=>{
     revealPlayerControls();
@@ -1393,6 +1408,9 @@ function bindEvents(){
       }catch(err){console.warn("Cinema check:",err);}
     }
   },7000);
+  window.addEventListener("online",()=>{
+    if(state.mode==="together"){pollLobby(true).catch(console.warn);keepWatching().catch(console.warn);}
+  });
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="visible"&&state.mode==="together"){
       if(!$("watchView").hidden)keepWatching().catch(console.error);

@@ -593,3 +593,17 @@ body:not([data-mode="together"]) .watch-call-dock{display:none}
 }
 
 @media(max-width:900px) and (orientation:portrait){body[data-screen="watchView"] .watch-shell{padding-bottom:76px}}
+
+/* Full-window theatre fallback retains the grid on native-video-only fullscreen browsers. */
+.theatre.theatre-expanded{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;z-index:1000;background:#020203;padding:6px;display:flex;flex-direction:column;justify-content:center;overflow:auto}
+.theatre.theatre-expanded .screen{width:100%;height:100%;max-height:none;aspect-ratio:auto;flex:1;min-height:0}
+.theatre.theatre-expanded[data-call-layout="split"]{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,25%);grid-template-rows:minmax(0,1fr);align-items:center;gap:8px}
+.theatre.theatre-expanded[data-call-layout="split"] .watch-call-dock{max-height:100%;overflow:auto}
+@media(max-width:900px) and (orientation:portrait){
+ .theatre.theatre-expanded[data-call-layout="split"]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+ .theatre.theatre-expanded[data-call-layout="split"] .call-stage .call-tile{max-height:24dvh}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .theatre.theatre-expanded[data-call-layout="split"]{grid-template-columns:minmax(0,1fr) minmax(158px,27%)}
+ .theatre.theatre-expanded[data-call-layout="split"] .screen{height:100%}
+}

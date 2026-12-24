@@ -7,7 +7,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     accept:$("callAccept"),decline:$("callDecline"),end:$("callEnd"),mic:$("callMic"),
     camera:$("callCamera"),min:$("callMin"),move:$("callMove"),quality:$("callQuality"),
     volume:$("callVolume"),resume:$("callAudioResume"),layoutToggle:$("callLayoutToggle"),split:$("splitLayoutBtn"),floating:$("floatingLayoutBtn"),theatre:$("theatre"),localTile:$("callLocalTile"),remoteTile:$("callRemoteTile"),localName:$("callLocalName"),remoteName:$("callRemoteName"),localAvatar:$("callLocalAvatar"),remoteAvatar:$("callRemoteAvatar"),localState:$("callLocalState"),remoteState:$("callRemoteState"),micLabel:$("callMicLabel"),cameraLabel:$("callCameraLabel"),endLabel:$("callEndLabel")};
-  let channel=null,ready=false,partnerPresent=false,c=null,collapsed=false,queue=Promise.resolve(),qualityTimer=null;
+  let channel=null,ready=false,partnerPresent=false,lobbyPresent=false,c=null,collapsed=false,queue=Promise.resolve(),qualityTimer=null;
   let layout="split";try{if(localStorage.getItem("cinema-call-layout")==="floating")layout="floating";}catch(_){}
   function setLayout(value){layout=value;try{localStorage.setItem("cinema-call-layout",value);}catch(_){}open();}
   function renderLayout(){
@@ -19,10 +19,11 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
   }
   const other=()=>getIdentity().persona==="Kittu"?"Subbu":"Kittu";
   const supported=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices?.getUserMedia);
+  const peerAvailable=()=>partnerPresent||lobbyPresent;
   function render(){
     el.open.disabled=!supported();
-    el.video.disabled=!ready||!partnerPresent||!supported();
-    el.voice.disabled=!ready||!partnerPresent||!supported();
+    el.video.disabled=!ready||!peerAvailable()||!supported();
+    el.voice.disabled=!ready||!peerAvailable()||!supported();
     el.open.title=supported()?(ready?"Video or voice call":"Connecting to the private room"):"Calls are unavailable in this browser";
     el.invite.hidden=!!c;
     el.incoming.hidden=c?.phase!=="incoming";
@@ -53,11 +54,11 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     renderLayout();
   }
   function status(s){el.status.textContent=s;}
-  function open(){el.panel.hidden=false;collapsed=false;render();if(!c)status(!ready?"Connecting to the private room…":!partnerPresent?"Waiting for "+other()+" to join…":"Call "+other());}
+  function open(){el.panel.hidden=false;collapsed=false;render();if(!c)status(!ready?"Connecting to the private room…":!peerAvailable()?"Waiting for "+other()+" to join…":"Call "+other());}
   function setPhase(call,phase,message){if(c!==call)return;call.phase=phase;status(message);render();}
   function clearCall(){
     const old=c;c=null;clearInterval(qualityTimer);qualityTimer=null;
-    if(old){clearTimeout(old.timeout);clearTimeout(old.disconnectTimer);
+    if(old){clearTimeout(old.timeout);clearTimeout(old.disconnectTimer);clearTimeout(old.presenceTimer);
       old.pc?.close();old.stream?.getTracks().forEach(t=>t.stop());}
     el.local.srcObject=null;el.remote.srcObject=null;el.resume.hidden=true;
     el.quality.textContent="";render();
@@ -145,10 +146,10 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       if(pc.connectionState==="connected"){
         clearTimeout(call.timeout);clearTimeout(call.disconnectTimer);
         setPhase(call,"connected","Connected");monitor(call);
-      }else if(pc.connectionState==="disconnected"){
-        status("Connection interrupted…");clearTimeout(call.disconnectTimer);
-        call.disconnectTimer=setTimeout(()=>{if(c===call)end("Connection lost. Call again.");},15000);
-      }else if(pc.connectionState==="failed")end("Connection failed. Try a different network.");
+      }else if(pc.connectionState==="disconnected"||pc.connectionState==="failed"){
+        status("Reconnecting call…");clearTimeout(call.disconnectTimer);
+        call.disconnectTimer=setTimeout(()=>{if(c===call&&pc.connectionState!=="connected")end("Connection lost. Call again.");},90000);
+      }
     };
     return pc;
   }
@@ -164,7 +165,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     end(message);notify(message);
   }
   async function start(video){
-    if(c||!ready||!partnerPresent)return;
+    if(c||!ready||!peerAvailable())return;
     const call=newCall(crypto.randomUUID(),video,"ringing");c=call;
     open();setPhase(call,"ringing","Calling "+other()+"…");arm(call);
     try{await signal(call,"invite",{video});}catch(e){fail(call,e);}
@@ -219,6 +220,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     }catch(e){fail(call,e);}
   }
   function bind(){
+    for(const video of [el.local,el.remote])for(const event of ["loadedmetadata","playing","resize","emptied"])video.addEventListener(event,render);
     el.open.addEventListener("click",()=>{if(el.panel.hidden||collapsed)open();else if(!c){el.panel.hidden=true;render();}else{collapsed=true;render();}});
     el.split.addEventListener("click",()=>setLayout("split"));
     el.floating.addEventListener("click",()=>setLayout("floating"));
@@ -269,9 +271,26 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       if(el.remote.srcObject)el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
     },
     attach(ch){channel=ch;ready=false;partnerPresent=false;render();},
-    setReady(value){ready=value;if(!value){partnerPresent=false;if(c)end("Call disconnected",false);}if(!c&&!el.panel.hidden)status(!ready?"Connecting to the private room…":!partnerPresent?"Waiting for "+other()+" to join…":"Call "+other());render();},
-    setPartnerPresent(value){const was=partnerPresent;partnerPresent=!!value;if(was&&!partnerPresent&&c)end(other()+" left the call room.",false);if(!was&&partnerPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();if(!c&&!el.panel.hidden&&was!==partnerPresent)status(partnerPresent?"Call "+other():"Waiting for "+other()+" to join…");render();},
+    setReady(value){
+      ready=value;
+      if(!value){partnerPresent=false;if(c)status(c.pc?.connectionState==="connected"?"Call active · reconnecting controls…":"Reconnecting call…");}
+      else if(c?.pc?.connectionState==="connected")status("Connected");
+      if(!c&&!el.panel.hidden)status(!ready?"Connecting to the private room…":!peerAvailable()?"Waiting for "+other()+" to join…":"Call "+other());
+      render();
+    },
+    setPartnerPresent(value){
+      const was=partnerPresent;partnerPresent=!!value;
+      if(c){const active=c;clearTimeout(active.presenceTimer);
+        if(!partnerPresent&&active.pc?.connectionState!=="connected")active.presenceTimer=setTimeout(()=>{
+          if(c===active&&!partnerPresent&&active.pc?.connectionState!=="connected")end(other()+" left the call room.",false);
+        },90000);
+        else if(partnerPresent&&active.pc?.connectionState==="connected")status("Connected");
+      }
+      if(!was&&partnerPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();
+      if(!c&&!el.panel.hidden&&was!==partnerPresent)status(partnerPresent?"Call "+other():"Waiting for "+other()+" to join…");render();
+    },
+    setLobbyPresent(value){const was=lobbyPresent;lobbyPresent=!!value;if(!was&&lobbyPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();if(!c&&!el.panel.hidden&&was!==lobbyPresent)status(!ready?"Connecting to the private room…":peerAvailable()?"Call "+other():"Waiting for "+other()+" to join…");render();},
     onMessage(payload,ch){queue=queue.then(()=>{if(channel===ch)return receive(payload);}).catch(console.warn);},
-    detach(){if(c)end();channel=null;ready=false;partnerPresent=false;el.panel.hidden=true;collapsed=false;render();}
+    detach(){if(c)end();channel=null;ready=false;partnerPresent=false;lobbyPresent=false;el.panel.hidden=true;collapsed=false;render();}
   };
 }
