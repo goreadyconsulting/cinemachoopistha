@@ -1,6 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
-import { createCinemaCall } from "./call.js?v=20261225-cat";
+import { createCinemaCall } from "./call.js?v=20261225-cat2";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -1158,7 +1158,7 @@ function bindEvents(){
   $("refreshWatchBtn").addEventListener("click",refreshMovies);
   $("chatToggleBtn").addEventListener("click",()=>{
     setChatOpen(!state.chatOpen);
-    if(state.chatOpen)$("chatInput").focus();
+    if(!state.chatOpen)$("chatToggleBtn").focus();
   });
   $("chatCloseBtn").addEventListener("click",()=>setChatOpen(false));
   $("chatForm").addEventListener("submit",sendChatMessage);
