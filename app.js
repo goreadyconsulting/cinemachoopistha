@@ -1,6 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
-import { createCinemaCall } from "./call.js?v=20261225-stable";
+import { createCinemaCall } from "./call.js?v=20261225-resume";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -27,7 +27,7 @@ const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null
   mode:null,lobby:null,lobbyRenderKey:"",lobbyEntering:false,lobbyPolling:false,
   soloLastSaved:0, lobbyLeaving:false, lobbyMismatchSince:0 };
 let toastTimer=null;
-const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona}),notify:inform,iceServers:CALL_ICE_SERVERS});
+const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona,userId:state.user?.id}),notify:inform,iceServers:CALL_ICE_SERVERS});
 
 function inform(message){
   $("toast").textContent=message;

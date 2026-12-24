@@ -54,11 +54,49 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     renderLayout();
   }
   function status(s){el.status.textContent=s;}
+  // Only a previously connected, explicitly accepted call may be restored in this tab.
+  const resumeKey="cinema-call-resume-v1",resumeTTL=180000;
+  function remember(call){
+    if(!call?.resumable||!getIdentity().persona)return;
+    try{sessionStorage.setItem(resumeKey,JSON.stringify({id:call.id,persona:getIdentity().persona,userId:getIdentity().userId,video:call.video,muted:call.muted,cameraOff:call.cameraOff,at:Date.now()}));}catch(_){}
+  }
+  function forget(){try{sessionStorage.removeItem(resumeKey);}catch(_){}}
+  function saved(){
+    try{
+      const s=JSON.parse(sessionStorage.getItem(resumeKey)||"null");
+      if(s&&s.persona===getIdentity().persona&&s.userId===getIdentity().userId&&Date.now()-s.at<resumeTTL&&/^[0-9a-f-]{36}$/i.test(s.id))return s;
+    }catch(_){}forget();return null;
+  }
+  function stopResume(call){clearInterval(call.resumeTimer);call.resumeTimer=null;}
+  function resetPeer(call){
+    clearTimeout(call.disconnectTimer);clearInterval(qualityTimer);qualityTimer=null;
+    const old=call.pc;call.pc=null;call.videoSender=null;call.pending=[];old?.close();
+    el.remote.srcObject=null;el.quality.textContent="";
+  }
+  function initiateRecovery(){
+    if(c||!ready||!supported())return;
+    const s=saved();if(!s)return;
+    const call=newCall(s.id,s.video===true,"connecting");c=call;
+    call.resumable=true;call.muted=s.muted===true;call.cameraOff=s.cameraOff===true;
+    call.attempt=crypto.randomUUID();call.resumeRole="initiator";call.recovering=true;
+    open();setPhase(call,"connecting","Reconnecting previous call…");arm(call,90000);
+    const request=()=>{if(c===call&&call.recovering&&call.resumeRole==="initiator"&&!call.resumeAccepted&&ready)signal(call,"resume").catch(()=>{});};
+    request();call.resumeTimer=setInterval(request,2000);
+  }
+  async function prepareRecovery(call){
+    if(!call.stream||!call.stream.getAudioTracks().some(t=>t.readyState!=="ended")){
+      call.stream?.getTracks().forEach(t=>t.stop());
+      if(!await media(call))return false;
+    }
+    if(c!==call)return false;
+    if(!call.pc)peer(call);
+    return true;
+  }
   function open(){el.panel.hidden=false;collapsed=false;render();if(!c)status(!ready?"Connecting to the private room…":!peerAvailable()?"Waiting for "+other()+" to join…":"Call "+other());}
   function setPhase(call,phase,message){if(c!==call)return;call.phase=phase;status(message);render();}
   function clearCall(){
-    const old=c;c=null;clearInterval(qualityTimer);qualityTimer=null;
-    if(old){clearTimeout(old.timeout);clearTimeout(old.disconnectTimer);clearTimeout(old.presenceTimer);
+    const old=c;c=null;forget();clearInterval(qualityTimer);qualityTimer=null;
+    if(old){stopResume(old);clearTimeout(old.timeout);clearTimeout(old.disconnectTimer);clearTimeout(old.presenceTimer);
       old.pc?.close();old.stream?.getTracks().forEach(t=>t.stop());}
     el.local.srcObject=null;el.remote.srcObject=null;el.resume.hidden=true;
     el.quality.textContent="";render();
@@ -66,7 +104,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
   function signal(call,type,extra={}){
     if(!channel||!ready)return Promise.reject(Error("Call signaling is disconnected."));
     const ch=channel;
-    const payload={id:call.id,type,from:getIdentity().persona,to:other(),...extra};
+    const payload={id:call.id,type,from:getIdentity().persona,to:other(),...(call.attempt?{attempt:call.attempt}:{}),...extra};
     return ch.send({type:"broadcast",event:"cinema-call-v1",payload}).then(result=>{
       if(result!=="ok")throw Error("Call signal was not delivered.");
     });
@@ -86,10 +124,10 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     if(!supported())throw Error("This browser does not support camera or microphone access.");
     const stream=await navigator.mediaDevices.getUserMedia({
       audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
-      video:call.video?{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30},facingMode:"user"}:false
+      video:call.video&&!call.cameraOff?{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30},facingMode:"user"}:false
     });
     if(c!==call){stream.getTracks().forEach(t=>t.stop());return false;}
-    call.stream=stream;el.local.srcObject=stream;render();return true;
+    call.stream=stream;stream.getAudioTracks().forEach(t=>t.enabled=!call.muted);el.local.srcObject=stream;render();return true;
   }
   async function applyQuality(pc){
     for(const sender of pc.getSenders()){
@@ -110,7 +148,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     qualityTimer=setInterval(async()=>{
       if(c!==call||!call.pc)return;
       try{
-        const stats=await call.pc.getStats();
+        remember(call);const stats=await call.pc.getStats();
         if(c!==call)return;
         let width=0,height=0,fps=0;
         stats.forEach(r=>{if(r.type==="inbound-rtp"&&(r.kind==="video"||r.mediaType==="video")&&r.frameHeight){
@@ -128,11 +166,12 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       const sender=pc.addTrack(track,call.stream);
       if(track.kind==="video")call.videoSender=sender;
     }
+    if(call.video&&!call.videoSender)call.videoSender=pc.addTransceiver("video",{direction:"sendrecv"}).sender;
     pc.onicecandidate=e=>{
-      if(c===call&&e.candidate)signal(call,"ice",{candidate:e.candidate.toJSON()}).catch(()=>{});
+      if(c===call&&call.pc===pc&&e.candidate)signal(call,"ice",{candidate:e.candidate.toJSON()}).catch(()=>{});
     };
     pc.ontrack=e=>{
-      if(c!==call)return;
+      if(c!==call||call.pc!==pc)return;
       if(e.streams[0])el.remote.srcObject=e.streams[0];
       else {
         if(!el.remote.srcObject)el.remote.srcObject=new MediaStream();
@@ -142,9 +181,10 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       render();el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
     };
     pc.onconnectionstatechange=()=>{
-      if(c!==call)return;
+      if(c!==call||call.pc!==pc)return;
       if(pc.connectionState==="connected"){
         clearTimeout(call.timeout);clearTimeout(call.disconnectTimer);
+        call.resumable=true;call.recovering=false;stopResume(call);remember(call);
         setPhase(call,"connected","Connected");monitor(call);
       }else if(pc.connectionState==="disconnected"||pc.connectionState==="failed"){
         status("Reconnecting call…");clearTimeout(call.disconnectTimer);
@@ -190,8 +230,38 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       c=newCall(p.id,p.video===true,"incoming");open();
       status(other()+" is calling · "+(c.video?"Video":"Voice"));arm(c);return;
     }
+    // Re-establish the original accepted call using a fresh negotiation generation.
+    if(p.type==="resume"){
+      if(!p.attempt||!/^[0-9a-f-]{36}$/i.test(p.attempt))return;
+      if(!c)initiateRecovery();
+      const call=c;if(!call||!call.resumable||p.id!==call.id)return;
+      if(call.attempt===p.attempt){
+        if(call.recovering&&call.resumeRole==="responder"&&call.pc)signal(call,"resume-ready").catch(()=>{});
+        return;
+      }
+      if(call.recovering&&call.resumeRole==="initiator"&&call.attempt<p.attempt)return;
+      if(call.recovering&&call.resumeRole==="responder")return;
+      stopResume(call);resetPeer(call);call.attempt=p.attempt;call.resumeRole="responder";
+      call.recovering=true;call.resumeAccepted=true;
+      setPhase(call,"connecting","Reconnecting previous call…");arm(call,90000);
+      try{
+        if(!await prepareRecovery(call))return;
+        await signal(call,"resume-ready");await signal(call,"camera-state",{off:call.cameraOff}).catch(()=>{});
+      }catch(e){fail(call,e);}return;
+    }
     const call=c;if(!call||p.id!==call.id)return;
+    if((p.attempt||null)!==(call.attempt||null))return;
     try{
+      if(p.type==="resume-ready"&&call.recovering&&call.resumeRole==="initiator"&&!call.resumeAccepted){
+        call.resumeAccepted=true;stopResume(call);
+        if(!await prepareRecovery(call))return;
+        const pc=call.pc;
+        await pc.setLocalDescription(await pc.createOffer());
+        if(c!==call||call.pc!==pc)return;
+        await signal(call,"offer",{description:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}});
+        await signal(call,"camera-state",{off:call.cameraOff}).catch(()=>{});
+        await applyQuality(pc);return;
+      }
       if(p.type==="end"||p.type==="decline"||p.type==="busy"){
         end(p.type==="decline"?"Call declined":p.type==="busy"?other()+" is busy":"Call ended",false);return;
       }
@@ -232,7 +302,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     el.end.addEventListener("click",()=>end());
     el.min.addEventListener("click",()=>{if(!c){el.panel.hidden=true;render();return;}collapsed=!collapsed;render();});
     el.move.addEventListener("click",()=>el.panel.classList.toggle("call-left"));
-    el.mic.addEventListener("click",()=>{if(!c?.stream)return;c.muted=!c.muted;c.stream.getAudioTracks().forEach(t=>t.enabled=!c.muted);render();});
+    el.mic.addEventListener("click",()=>{if(!c?.stream)return;c.muted=!c.muted;c.stream.getAudioTracks().forEach(t=>t.enabled=!c.muted);remember(c);render();});
     el.camera.addEventListener("click",async()=>{
       const call=c;if(!call?.videoSender||call.cameraBusy)return;
       call.cameraBusy=true;render();
@@ -250,11 +320,11 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
           call.stream.addTrack(track);call.cameraOff=false;signal(call,"camera-state",{off:false}).catch(()=>{});await applyQuality(call.pc);
         }
       }catch(e){notify(e?.message||"Could not change camera.");}
-      finally{call.cameraBusy=false;if(c===call)render();}
+      finally{call.cameraBusy=false;if(c===call){remember(call);render();}}
     });
     el.volume.addEventListener("input",()=>{el.remote.volume=Number(el.volume.value);});
     el.resume.addEventListener("click",()=>el.remote.play().then(()=>el.resume.hidden=true).catch(()=>notify("Tap again to enable call audio.")));
-    window.addEventListener("pagehide",()=>{if(c)end("Call ended");});
+    window.addEventListener("pagehide",()=>{if(c?.resumable)remember(c);else if(c)end("Call ended");});
     render();
   }
   return {
@@ -276,7 +346,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       if(!value){partnerPresent=false;if(c)status(c.pc?.connectionState==="connected"?"Call active · reconnecting controls…":"Reconnecting call…");}
       else if(c?.pc?.connectionState==="connected")status("Connected");
       if(!c&&!el.panel.hidden)status(!ready?"Connecting to the private room…":!peerAvailable()?"Waiting for "+other()+" to join…":"Call "+other());
-      render();
+      render();if(ready)initiateRecovery();
     },
     setPartnerPresent(value){
       const was=partnerPresent;partnerPresent=!!value;
@@ -291,6 +361,6 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     },
     setLobbyPresent(value){const was=lobbyPresent;lobbyPresent=!!value;if(!was&&lobbyPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();if(!c&&!el.panel.hidden&&was!==lobbyPresent)status(!ready?"Connecting to the private room…":peerAvailable()?"Call "+other():"Waiting for "+other()+" to join…");render();},
     onMessage(payload,ch){queue=queue.then(()=>{if(channel===ch)return receive(payload);}).catch(console.warn);},
-    detach(){if(c)end();channel=null;ready=false;partnerPresent=false;lobbyPresent=false;el.panel.hidden=true;collapsed=false;render();}
+    detach(){if(c)end();else forget();channel=null;ready=false;partnerPresent=false;lobbyPresent=false;el.panel.hidden=true;collapsed=false;render();}
   };
 }

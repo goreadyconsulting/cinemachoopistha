@@ -145,3 +145,5 @@ A separate private lobby channel carries ephemeral call signaling and presence. 
 The shared player offers **Split** (movie plus two distinct participant tiles) and **Floating** (mini overlay) layouts. Split stacks the participants beside the movie on wider/landscape displays and below it in portrait. The lobby uses a larger two-tile call view and retains the same call connection when switching layouts or moving to the screening. Layout preference is local to each browser.
 
 Connection recovery: verified lobby status polls renew their 15-minute grace lease, transient watch heartbeat failures do not navigate away, and an established WebRTC call is retained during temporary signaling or presence disconnects. An in-page fullscreen fallback keeps the camera grid available on mobile browsers that support native video-only fullscreen.
+
+A refreshed tab can resume an already accepted call for up to three minutes using tab-local session state and a fresh WebRTC handshake. Explicit hangup or lobby exit clears the recovery state. The retained microphone mute and camera-off state are reapplied before transmitting media.
