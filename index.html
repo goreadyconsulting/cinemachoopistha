@@ -6,11 +6,18 @@
   <meta name="theme-color" content="#0a0a0c">
   <meta name="description" content="Cinema Choopistha. Movie nights for Kittu and Subbu.">
   <title>Cinema Choopistha</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Cinema Choopistha">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script defer src="./pwa.js?v=20261225-pwa"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261225-cat2">
-  <script type="module" src="./app.js?v=20261225-cat2"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261225-pwa">
+  <script type="module" src="./app.js?v=20261225-pwa"></script>
 </head>
 <body>
   <div id="loadingView" class="loading-view" role="status" aria-label="Opening your cinema">
@@ -29,11 +36,13 @@
     </div>
   </div>
   <div class="top-actions" id="topActions" hidden>
+    <button class="pwa-install-btn" type="button" data-pwa-install hidden title="Install Cinema Choopistha"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span>Install app</span></button>
     <span class="signed-in-name" id="signedInName">Kittu</span>
     <button class="avatar-button" id="switchProfileBtn" type="button" title="Switch profile" aria-label="Switch profile">K</button>
   </div>
 
   <main id="loginView" class="login-view" hidden>
+    <button class="pwa-install-btn pwa-login-install" type="button" data-pwa-install hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span>Install app</span></button>
     <section class="profile-stage">
       <div id="profilePicker" class="profile-picker">
         <span class="small-heart" aria-hidden="true">♥</span>
@@ -305,6 +314,14 @@
       </button>
     </div></div>
 
+  <dialog id="pwaInstallDialog" class="pwa-install-dialog" aria-labelledby="pwaInstallTitle">
+    <div class="pwa-dialog-head">
+      <img src="./icons/icon-192.png" alt="" width="54" height="54">
+      <div><h2 id="pwaInstallTitle">Install Cinema Choopistha</h2><p>Open it directly from your device.</p></div>
+    </div>
+    <ol id="pwaInstallSteps"></ol>
+    <button id="pwaInstallClose" type="button" class="space-button">Done</button>
+  </dialog>
   <audio id="callRemoteAudio" autoplay aria-hidden="true"></audio>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>

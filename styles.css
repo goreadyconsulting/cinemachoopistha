@@ -718,3 +718,20 @@ body[data-screen="homeView"] #chatWidget:not([hidden]),body[data-screen="lobbyVi
 @media(prefers-reduced-motion:reduce){#chatWidget .chat-fab.cat-chat-toggle{transition:none}}
 
 #watchLayout[hidden]{display:none!important}
+
+/* App installation controls stay unobtrusive and disappear inside standalone mode. */
+.pwa-install-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #dac5f230;border-radius:10px;background:#272032;color:#ebdaf9;font:inherit;font-size:12px;font-weight:650;padding:8px 11px;cursor:pointer;white-space:nowrap;min-height:36px}
+.pwa-install-btn:hover{background:#392c4a}
+.pwa-install-btn[hidden]{display:none!important}
+.pwa-login-install{position:fixed;right:max(15px,env(safe-area-inset-right));top:max(15px,env(safe-area-inset-top));z-index:8}
+.pwa-install-dialog{color:#f8f4fb;background:#201b29;border:1px solid #d9bff133;border-radius:18px;padding:22px;max-width:min(400px,calc(100vw - 32px));width:100%;box-shadow:0 24px 70px #0009;z-index:1200}
+.pwa-install-dialog::backdrop{background:#050408a8;backdrop-filter:blur(4px)}
+.pwa-dialog-head{display:flex;align-items:center;gap:13px}
+.pwa-dialog-head img{border-radius:14px;flex-shrink:0;border:1px solid #ffffff12}
+.pwa-dialog-head h2{font-size:17px;line-height:1.25;margin:0 0 4px}
+.pwa-dialog-head p{color:#b9acc8;font-size:12px;margin:0}
+.pwa-install-dialog ol{list-style:decimal;padding-inline-start:22px;margin:18px 0;color:#ded3e7;font-size:14px;line-height:1.55}
+.pwa-install-dialog li+li{margin-top:8px}
+.pwa-install-dialog button{width:100%;min-height:40px}
+@media(max-width:480px){.top-actions .pwa-install-btn{padding:7px 9px}.top-actions .pwa-install-btn span{font-size:11px}}
+@media(display-mode:standalone){.pwa-install-btn{display:none!important}body{min-height:100dvh}.top-actions{top:max(12px,env(safe-area-inset-top))}}
