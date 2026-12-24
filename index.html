@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261225-resume">
-  <script type="module" src="./app.js?v=20261225-resume"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261225-space">
+  <script type="module" src="./app.js?v=20261225-space"></script>
 </head>
 <body>
   <div id="loadingView" class="loading-view" role="status" aria-label="Opening your cinema">
@@ -70,7 +70,7 @@
       <div class="mode-intro">
         <span class="mode-heart" aria-hidden="true">♥</span>
         <p class="eyebrow">Your private cinema</p>
-        <h1>How shall we watch?</h1>
+        <h1>Welcome to your cinema</h1>
         <p id="modeGreeting">Your movie night, your way.</p>
       </div>
       <div class="mode-cards">
@@ -84,60 +84,42 @@
         </button>
         <button id="togetherModeBtn" type="button" class="mode-card together-choice">
           <span class="mode-icon mode-icon-heart" aria-hidden="true">♥</span>
-          <strong>Wait for partner</strong>
-          <span>Call each other, choose a film together, and start when you both agree.</span>
-          <small>Plan movie night <span aria-hidden="true">→</span></small>
+          <strong>Open your space</strong>
+          <span>Message, call and invite your partner to watch.</span>
+          <small>Open private space <span aria-hidden="true">→</span></small>
         </button>
       </div>
       <button id="callModeBtn" class="mode-call-shortcut" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg> Video or voice call</button>
     </div>
   </main>
 
-  <main id="lobbyView" class="lobby-view" hidden>
-    <div class="lobby-shell">
-      <button id="leaveLobbyBtn" type="button" class="back-button lobby-back">← Back to choices</button>
-      <section class="lobby-hero">
-        <div class="lobby-heart" aria-hidden="true">♥</div>
-        <p class="eyebrow">Together is better</p>
-        <h1 id="lobbyTitle">Waiting for your person…</h1>
-        <p id="lobbyHint">Once you are both here, each of you can suggest a movie.</p>
-        <div class="lobby-people">
-          <div id="lobbyKittu" class="lobby-person">
-            <span class="lobby-avatar lobby-avatar-k">K</span>
-            <strong>Kittu</strong>
-            <small id="lobbyKittuStatus">Not here yet</small>
-          </div>
-          <span class="lobby-join-symbol" aria-hidden="true">♥</span>
-          <div id="lobbySubbu" class="lobby-person">
-            <span class="lobby-avatar lobby-avatar-s">S</span>
-            <strong>Subbu</strong>
-            <small id="lobbySubbuStatus">Not here yet</small>
-          </div>
+  <main id="lobbyView" class="lobby-view private-space" hidden>
+    <div class="space-shell">
+      <header class="space-header">
+        <div><p class="space-brand">Cinema Choopistha</p><h1 id="lobbyTitle">Your space</h1><p id="lobbyHint" role="status" aria-live="polite">Connecting to your private space…</p></div>
+        <div class="space-people" aria-label="Online status">
+          <div id="lobbyKittu" class="space-person"><span class="space-avatar avatar-kittu">K</span><div><strong>Kittu</strong><small id="lobbyKittuStatus">Offline</small></div></div>
+          <div id="lobbySubbu" class="space-person"><span class="space-avatar avatar-subbu">S</span><div><strong>Subbu</strong><small id="lobbySubbuStatus">Offline</small></div></div>
         </div>
-        <div id="lobbyCallDock" class="lobby-call-dock"></div>
-      </section>
-      <section id="lobbyRecommendSection" class="lobby-recommend" hidden>
-        <div class="lobby-heading">
-          <p class="eyebrow">Step one</p>
-          <h2>Recommend a movie</h2>
-          <p id="lobbyYourPick">Pick one movie you'd love to watch.</p>
-        </div>
-        <div id="lobbyMovieGrid" class="movie-grid lobby-film-grid"></div>
-      </section>
-      <section id="lobbyVotingSection" class="lobby-voting" hidden>
-        <div class="lobby-heading">
-          <p class="eyebrow">Step two</p>
-          <h2>Decide together</h2>
-          <p>Both choose the same movie to start your private screening.</p>
-        </div>
-        <div id="lobbyVoteOptions" class="lobby-vote-grid"></div>
-        <p id="lobbyVoteNotice" class="lobby-vote-notice" role="status" aria-live="polite"></p>
-      </section>
+      </header>
+      <div class="space-layout">
+        <section class="space-conversation" aria-label="Conversation">
+          <div class="space-section-heading"><div><h2 id="spacePartnerName">Your partner</h2><p id="spacePartnerStatus" class="space-online-status">Offline</p></div><button id="spaceCallBtn" class="space-button" type="button">Video / voice</button></div>
+          <div id="lobbyCallDock" class="lobby-call-dock"></div>
+          <div id="spaceChatDock" class="space-chat-dock"></div>
+        </section>
+        <section id="lobbyRecommendSection" class="space-library" aria-label="Movies">
+          <div class="space-section-heading"><div><h2>Movies</h2><p>Watch solo or invite your partner.</p></div><button id="spaceRefreshBtn" class="quiet-button" type="button">Refresh</button></div>
+          <div id="spaceInvitation" class="space-invitation" role="status" hidden><div><strong id="spaceInviteTitle"></strong><p id="spaceInviteHint"></p></div><div class="space-invite-actions"><button id="spaceInviteAccept" class="space-button" type="button">Watch together</button><button id="spaceInviteDecline" class="quiet-button" type="button">Decline</button><button id="spaceInviteCancel" class="quiet-button" type="button">Cancel</button></div></div>
+          <div class="space-search"><input id="spaceMovieSearch" type="search" placeholder="Search movies" aria-label="Search movies"></div>
+          <div id="lobbyMovieGrid" class="space-movie-grid"></div>
+        </section>
+      </div>
     </div>
   </main>
 
   <main id="homeView" class="home-view" hidden>
-    <div class="solo-top"><button id="soloBackBtn" class="back-button" type="button">← Choose experience</button><span class="solo-flag">Solo screening</span></div>
+    <div class="solo-top"><button id="soloBackBtn" class="back-button" type="button">← Your space</button><span class="solo-flag">Solo screening</span></div>
     <section class="feature" aria-label="Featured movie">
       <div class="feature-backdrop" id="featureBackdrop" aria-hidden="true"></div>
       <div class="feature-scrim" aria-hidden="true"></div>
@@ -291,7 +273,7 @@
         <div class="up-next-grid" id="watchMovieGrid"></div>
       </div>
     </div>
-    <div id="chatWidget" class="chat-widget">
+    <div id="watchChatDock"><div id="chatWidget" class="chat-widget">
       <aside id="chatPanel" class="chat-panel" aria-label="Private chat" hidden>
         <div class="chat-head">
           <div><h2>Chat</h2><span>Kittu &amp; Subbu</span></div>
@@ -310,7 +292,7 @@
         <span class="chat-fab-close" aria-hidden="true">×</span>
         <span id="chatUnread" class="chat-unread" hidden>0</span>
       </button>
-    </div>
+    </div></div>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

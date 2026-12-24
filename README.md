@@ -147,3 +147,6 @@ The shared player offers **Split** (movie plus two distinct participant tiles) a
 Connection recovery: verified lobby status polls renew their 15-minute grace lease, transient watch heartbeat failures do not navigate away, and an established WebRTC call is retained during temporary signaling or presence disconnects. An in-page fullscreen fallback keeps the camera grid available on mobile browsers that support native video-only fullscreen.
 
 A refreshed tab can resume an already accepted call for up to three minutes using tab-local session state and a fresh WebRTC handshake. Explicit hangup or lobby exit clears the recovery state. The retained microphone mute and camera-off state are reapplied before transmitting media.
+
+## Private space
+After PIN verification, the private space opens directly. Presence is based on the recent verified heartbeat (offline after 45 seconds); online and invite notices are in-app. The existing shared cinema chat is available from the space and the screening, protected by the verified seat. A movie invitation requires the partner to accept; no recommendations or voting are required. Ending a screening retains the ongoing call and conversation. Solo playback keeps the private space membership where available.

@@ -50,7 +50,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     el.localName.textContent=person+" (you)";el.remoteName.textContent=partner;
     el.localAvatar.textContent=person.charAt(0);el.remoteAvatar.textContent=partner.charAt(0);
     el.localState.textContent=localOn?(c?.muted?"Muted":""):"Camera off"+(c?.muted?" · Muted":"");
-    el.remoteState.textContent=remoteOn?"":partnerPresent?"Camera off":"Not here yet";
+    el.remoteState.textContent=remoteOn?"":peerAvailable()?"Camera off":"Not here yet";
     renderLayout();
   }
   function status(s){el.status.textContent=s;}

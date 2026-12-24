@@ -1,6 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
-import { createCinemaCall } from "./call.js?v=20261225-resume";
+import { createCinemaCall } from "./call.js?v=20261225-space";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -25,7 +25,7 @@ const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null
   pendingPlay:false,subtitleNames:[],chatOpen:false,chatUnread:0,chatLastId:0,
   chatSeenIds:new Set(),chatSending:false,chatLoading:false,skipBusy:false,
   mode:null,lobby:null,lobbyRenderKey:"",lobbyEntering:false,lobbyPolling:false,
-  soloLastSaved:0, lobbyLeaving:false, lobbyMismatchSince:0 };
+  soloLastSaved:0, lobbyLeaving:false, lobbyMismatchSince:0, chatRoomId:null, chatReady:false, chatGeneration:0, partnerOnline:null, inviteKey:null };
 let toastTimer=null;
 const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona,userId:state.user?.id}),notify:inform,iceServers:CALL_ICE_SERVERS});
 
@@ -42,8 +42,12 @@ function show(view){
   document.body.dataset.screen=view;
   if(view!=="watchView")$("theatre").classList.remove("theatre-expanded");
   document.body.dataset.mode=state.mode||"";
-  if(state.mode==="together"&&(view==="watchView"||view==="lobbyView")){
+  document.body.dataset.spaceOnline=String(!!state.lobby?.joined);
+  if(view==="watchView"||view==="lobbyView"){
     cinemaCall.moveTo(view==="watchView"?$("watchCallDock"):$("lobbyCallDock"));
+    const host=view==="watchView"?$("watchChatDock"):$("spaceChatDock");
+    if($("chatWidget").parentElement!==host)host.appendChild($("chatWidget"));
+    setChatOpen(view==="lobbyView");
   }
   if(view==="watchView")resetPlayerControls();
   else clearPlayerControlsTimer();
@@ -465,7 +469,7 @@ async function submitPin(event){
     $("pinInput").value="";
     $("pinStage").hidden=true;
     $("profilePicker").hidden=false;
-    showExperienceChooser();
+    state.joining=false;await enterLobby();
   }catch(err){
     $("entryMessage").textContent=err?.message||"Couldn't sign in.";
   }finally{
@@ -476,11 +480,11 @@ async function submitPin(event){
 }
 async function switchProfile(){
   if(state.room)await leaveCinema();
-  if(state.mode==="together")await leaveLobby(true);
+  if(state.lobby?.joined)await leaveLobby(true);
   const {error}=await db.auth.signOut();
   if(error){inform(error.message);return;}
   state.user=null;state.persona=null;state.selectedPersona=null;state.status=null;
-  state.mode=null;state.lobby=null;
+  state.mode=null;state.lobby=null;state.chatRoomId=null;state.chatReady=false;state.chatGeneration++;state.partnerOnline=null;state.inviteKey=null;resetChat();
   try{sessionStorage.removeItem("cinema-intent");sessionStorage.removeItem("cinema-solo-path");}catch(_){} 
   $("pinInput").value="";
   $("pinStage").hidden=true;
@@ -502,9 +506,10 @@ function showExperienceChooser(){
   show("modeView");
 }
 async function returnToChoices(){
+  if(state.room&&state.mode==="together"){state.lobby=await callLobby("stop");spaceHint("space-updated");}
   if(state.room)await leaveCinema();
-  if(state.mode==="together")await leaveLobby(true);
-  showExperienceChooser();
+  if(state.lobby?.joined){state.mode="together";try{sessionStorage.setItem("cinema-intent","together");}catch(_){}show("lobbyView");renderLobby();syncSpaceChat(state.lobby).catch(console.warn);}
+  else await enterLobby();
 }
 function soloSaveKey(path=state.room?.library_path){
   return "cinema-solo-progress-"+(state.persona||"guest")+"-"+encodeURIComponent(path||"");
@@ -541,7 +546,7 @@ async function startSolo(movie){
     is_playing:false,revision:0,playback_updated_at:new Date().toISOString()
   };
   show("watchView");
-  $("backHomeBtn").textContent="← Movies";
+  $("backHomeBtn").textContent="← Your space";
   $("playingTitle").textContent=movie.title;
   $("playerNote").hidden=true;
   updatePlayerIndicators();
@@ -568,112 +573,64 @@ function findLobbyMovie(path){
     (path?{path,title:fileTitle(path),size:0,mkv:isMkv(path)}:null);
 }
 function renderLobby(){
-  const lobby=state.lobby;
-  if(!lobby||state.mode!=="together")return;
+  const lobby=state.lobby;if(!lobby)return;
   const partner=state.persona==="Kittu"?"Subbu":"Kittu";
-  const together=!!lobby.kittu_here&&!!lobby.subbu_here;
-  cinemaCall.setLobbyPresent(together);
-  $("lobbyKittu").classList.toggle("present",!!lobby.kittu_here);
-  $("lobbySubbu").classList.toggle("present",!!lobby.subbu_here);
-  $("lobbyKittuStatus").textContent=lobby.kittu_here?"Here with you":"Not here yet";
-  $("lobbySubbuStatus").textContent=lobby.subbu_here?"Here with you":"Not here yet";
-  if(!together){
-    $("lobbyTitle").textContent="Waiting for "+partner+"…";
-    $("lobbyHint").textContent="You're here. When "+partner+
-      " joins, you'll each suggest a film and decide together.";
-  }else if(lobby.phase==="watching"){
-    $("lobbyTitle").textContent="It's a movie night ♥";
-    $("lobbyHint").textContent="You both chose the same film. Opening your cinema…";
-  }else{
-    $("lobbyTitle").textContent="You're both here ♥";
-    $("lobbyHint").textContent="Each pick a movie, then agree on your final choice.";
+  const online=!!(state.persona==="Kittu"?lobby.subbu_online:lobby.kittu_online);
+  const together=!!lobby.kittu_online&&!!lobby.subbu_online;
+  document.body.dataset.spaceOnline=String(!!lobby.joined);cinemaCall.setLobbyPresent(together);
+  $("lobbyKittu").classList.toggle("present",!!lobby.kittu_online);
+  $("lobbySubbu").classList.toggle("present",!!lobby.subbu_online);
+  $("lobbyKittuStatus").textContent=lobby.kittu_online?"Online":"Offline";
+  $("lobbySubbuStatus").textContent=lobby.subbu_online?"Online":"Offline";
+  $("lobbyTitle").textContent="Hi, "+state.persona;$("lobbyHint").textContent=online?partner+" is online.":"Your private space is ready.";
+  $("spacePartnerName").textContent=partner;$("spacePartnerStatus").textContent=online?"Online":"Offline";$("spacePartnerStatus").classList.toggle("online",online);
+  if(online&&state.partnerOnline!==true)inform(partner+" is online");state.partnerOnline=online;
+  const own=state.persona==="Kittu"?lobby.kittu_pick:lobby.subbu_pick;
+  const theirs=state.persona==="Kittu"?lobby.subbu_pick:lobby.kittu_pick;
+  const incoming=!!theirs&&!lobby.selected_path,outgoing=!!own&&!lobby.selected_path&&!incoming,invitePath=incoming?theirs:own;
+  $("spaceInvitation").hidden=!incoming&&!outgoing;
+  $("spaceInviteTitle").textContent=invitePath?(findLobbyMovie(invitePath)?.title||fileTitle(invitePath)):"";
+  $("spaceInviteHint").textContent=incoming?partner+" invited you to watch together.":outgoing?"Invitation sent to "+partner+".":"";
+  $("spaceInviteAccept").hidden=!incoming;$("spaceInviteDecline").hidden=!incoming;$("spaceInviteCancel").hidden=!outgoing;$("spaceInviteAccept").disabled=!online;
+  const incomingKey=incoming?theirs:null;
+  if(incomingKey&&state.inviteKey!==incomingKey)inform(partner+" invited you to watch "+(findLobbyMovie(theirs)?.title||fileTitle(theirs)));
+  state.inviteKey=incomingKey;
+  const search=$("spaceMovieSearch").value.trim().toLowerCase();
+  const key=JSON.stringify({own,theirs,online,phase:lobby.phase,search,paths:state.movies.map(m=>m.path)});
+  if(state.lobbyRenderKey===key)return;state.lobbyRenderKey=key;
+  const grid=$("lobbyMovieGrid");grid.replaceChildren();
+  const movies=state.movies.filter(m=>m.title.toLowerCase().includes(search));
+  if(!movies.length){const p=document.createElement("p");p.className="empty-library";p.textContent=search?"No matching movies.":"No movies to display yet.";grid.append(p);}
+  for(const movie of movies){
+    const card=document.createElement("article");card.className="space-movie-card";
+    const cover=document.createElement("div");cover.className="space-cover";cover.append(makeMovieImage(movie));
+    const title=document.createElement("strong");title.textContent=movie.title;
+    const actions=document.createElement("div");actions.className="space-movie-actions";
+    const invite=document.createElement("button");invite.className="space-button";invite.type="button";invite.textContent=own===movie.path?"Invited":"Invite to watch";
+    invite.disabled=!online||!!theirs||!!lobby.selected_path||own===movie.path;invite.addEventListener("click",()=>chooseLobbyMovie("invite",movie.path));
+    const solo=document.createElement("button");solo.type="button";solo.className="quiet-button";solo.textContent="Watch solo";solo.disabled=!!lobby.selected_path||!!own||!!theirs;
+    solo.addEventListener("click",()=>startSolo(movie).catch(err=>inform(err.message)));
+    actions.append(invite,solo);card.append(cover,title,actions);grid.append(card);
   }
-  $("lobbyRecommendSection").hidden=!together||lobby.phase==="watching";
-  $("lobbyVotingSection").hidden=!together||lobby.phase==="watching"||
-    !lobby.kittu_pick||!lobby.subbu_pick;
-  const yourPick=state.persona==="Kittu"?lobby.kittu_pick:lobby.subbu_pick;
-  const yourVote=state.persona==="Kittu"?lobby.kittu_vote:lobby.subbu_vote;
-  const theirVote=state.persona==="Kittu"?lobby.subbu_vote:lobby.kittu_vote;
-  $("lobbyYourPick").textContent=yourPick
-    ?"Your recommendation: "+(findLobbyMovie(yourPick)?.title||yourPick)+". Tap another poster to change it."
-    :"Choose a film you'd love to watch.";
-  if(!together||lobby.phase==="watching")return;
-  const key=JSON.stringify({
-    k:lobby.kittu_pick,s:lobby.subbu_pick,kv:lobby.kittu_vote,
-    sv:lobby.subbu_vote,me:state.persona,paths:state.movies.map(m=>m.path)
-  });
-  if(state.lobbyRenderKey===key)return;
-  state.lobbyRenderKey=key;
-  const grid=$("lobbyMovieGrid");
-  grid.replaceChildren();
-  for(const movie of state.movies){
-    const card=document.createElement("button");
-    card.type="button";card.className="movie-card";
-    if(yourPick===movie.path)card.classList.add("selected");
-    card.setAttribute("aria-pressed",String(yourPick===movie.path));
-    card.setAttribute("aria-label","Recommend "+movie.title);
-    const cover=document.createElement("span");cover.className="movie-card-cover";
-    cover.append(makeMovieImage(movie));
-    const title=document.createElement("span");title.className="movie-title";
-    title.textContent=movie.title;
-    card.append(cover,title);
-    card.addEventListener("click",()=>chooseLobbyMovie("propose",movie.path));
-    grid.append(card);
-  }
-  const opts=$("lobbyVoteOptions");
-  opts.replaceChildren();
-  if(lobby.kittu_pick&&lobby.subbu_pick){
-    const options=[...new Set([lobby.kittu_pick,lobby.subbu_pick])];
-    for(const path of options){
-      const movie=findLobbyMovie(path);
-      const card=document.createElement("button");
-      card.type="button";card.className="lobby-vote-card";
-      if(yourVote===path)card.classList.add("chosen");
-      card.setAttribute("aria-pressed",String(yourVote===path));
-      const img=makeMovieImage(movie);
-      img.alt="";img.loading="lazy";
-      const detail=document.createElement("span");detail.className="lobby-vote-card-info";
-      const title=document.createElement("strong");title.textContent=movie.title;
-      const nominated=document.createElement("small");
-      nominated.textContent=(lobby.kittu_pick===path&&lobby.subbu_pick===path)
-        ?"Recommended by both":lobby.kittu_pick===path?"Kittu's pick":"Subbu's pick";
-      const votes=document.createElement("small");
-      votes.textContent="Votes: "+(lobby.kittu_vote===path?"Kittu ✓ ":"")+
-        (lobby.subbu_vote===path?"Subbu ✓":"");
-      detail.append(title,nominated,votes);
-      card.append(img,detail);
-      card.addEventListener("click",()=>chooseLobbyMovie("vote",path));
-      opts.append(card);
-    }
-  }
-  $("lobbyVoteNotice").textContent=yourVote&&theirVote&&yourVote!==theirVote
-    ?"Different choices! Pick the same film to begin."
-    :yourVote&&!theirVote?"Your choice is in. Waiting for "+partner+" to agree…"
-    :!yourVote&&theirVote?partner+" has voted. Your turn!"
-    :!lobby.kittu_pick||!lobby.subbu_pick?"Waiting for both recommendations."
-    :"Both recommendations are in. Choose the one you'd like to watch.";
+}
+async function syncSpaceChat(lobby){
+  const id=lobby?.joined?lobby.room_id:null;if(!id)return;
+  if(state.chatRoomId!==id){state.chatRoomId=id;state.chatReady=false;state.chatGeneration++;resetChat();}
+  if(!state.chatReady&&!state.chatLoading)await loadChatHistory(id);
 }
 async function receiveLobby(data){
-  if(state.mode!=="together"||state.lobbyLeaving)return;
-  state.lobby=data;
-  if(data?.joined)connectLobbyCall().catch(err=>console.warn("Call:",err));
-  else await disconnectLobbyCall();
-  renderLobby();
-  if(data?.phase==="watching"&&data?.joined&&
-     !$("lobbyView").hidden&&!state.joining){
-    await enterCinema();
-  }else if(data?.phase!=="watching"&&!$("watchView").hidden&&state.room){
-    // A stale or interrupted lobby response must not eject an already-started movie.
-    // Require a sustained authoritative change, and keep the current screen during recovery.
+  if(!state.mode||state.lobbyLeaving)return;state.lobby=data;
+  if(data?.joined){connectLobbyCall().catch(err=>console.warn("Call:",err));syncSpaceChat(data).catch(console.warn);}
+  renderLobby();if(state.mode!=="together")return;
+  if(data?.phase==="watching"&&data?.joined&&!$("lobbyView").hidden&&!state.joining)await enterCinema();
+  else if(data?.phase!=="watching"&&!$("watchView").hidden&&state.room){
     if(!state.lobbyMismatchSince)state.lobbyMismatchSince=Date.now();
-    if(Date.now()-state.lobbyMismatchSince>=45000&&data?.joined&&!data?.selected_path){
-      state.lobbyMismatchSince=0;
-      await leaveCinema();show("lobbyView");renderLobby();
-      inform("Your partner left the screening. Waiting in the lobby.");
+    if(data?.joined&&!data?.selected_path&&((data.kittu_online&&data.subbu_online)||Date.now()-state.lobbyMismatchSince>=45000)){
+      state.lobbyMismatchSince=0;await leaveCinema();show("lobbyView");renderLobby();inform("Screening ended. Your private space is still open.");
     }
   }else state.lobbyMismatchSince=0;
 }
-async function enterLobby({openCall=false}={}){
+async function enterLobby({openCall=false,stayInSpace=false}={}){
   if(state.lobbyEntering)return;
   state.lobbyEntering=true;
   state.mode="together";
@@ -684,21 +641,22 @@ async function enterLobby({openCall=false}={}){
     const lobby=await callLobby("join");
     if(state.mode!=="together"||state.lobbyLeaving){if(lobby?.joined)await callLobby("leave");return;}
     state.lobby=lobby;
-    if(lobby?.joined)connectLobbyCall().catch(err=>console.warn("Call:",err));
+    if(lobby?.joined){connectLobbyCall().catch(err=>console.warn("Call:",err));syncSpaceChat(lobby).catch(console.warn);}
     if(openCall)cinemaCall.open();
     renderLobby();
     await refreshMovies();
-    if(state.mode==="together")await receiveLobby(await callLobby("status"));
+    if(state.mode==="together"&&!stayInSpace)await receiveLobby(await callLobby("status"));else renderLobby();
   }catch(err){
     inform(err?.message||"Unable to join the lobby.");
     await leaveLobby(true);
     showExperienceChooser();
   }finally{state.lobbyEntering=false;}
 }
+function spaceHint(event){state.callChannel?.send({type:"broadcast",event,payload:{}}).catch(()=>{});}
 async function chooseLobbyMovie(action,path){
   if(state.mode!=="together"||$("lobbyView").hidden)return;
   try{
-    await receiveLobby(await callLobby(action,path));
+    const data=await callLobby(action,path);spaceHint("space-updated");await receiveLobby(data);
   }catch(err){inform(err?.message||"Couldn't update your choice.");}
 }
 async function leaveLobby(silent=false){
@@ -708,25 +666,19 @@ async function leaveLobby(silent=false){
     try{await callLobby("leave");}
     catch(err){if(!silent)inform(err?.message||"Couldn't leave the lobby.");}
   }
-  state.lobby=null;
+  state.lobby=null;state.chatRoomId=null;state.chatReady=false;state.chatGeneration++;state.partnerOnline=null;state.inviteKey=null;resetChat();
   state.lobbyRenderKey="";
   state.lobbyLeaving=false;
 }
 async function pollLobby(heartbeat=false){
-  if(state.mode!=="together"||state.lobbyPolling||state.joining||state.lobbyLeaving||
-    ($("watchView").hidden && $("lobbyView").hidden))return;
+  if(!state.mode||state.lobbyPolling||state.joining||state.lobbyLeaving||
+    ($("watchView").hidden && $("lobbyView").hidden && $("homeView").hidden))return;
   state.lobbyPolling=true;
   try{
     // Every status request is now a server-side heartbeat for a verified lobby seat.
     const data=await callLobby("status");
-    if(state.lobbyLeaving||state.mode!=="together")return;
-    if(!data?.joined && !$("lobbyView").hidden){
-      await disconnectLobbyCall();
-      await receiveLobby(await callLobby("join"));
-    }else if(!data?.joined&&!$("watchView").hidden){
-      // Recover the lobby seat first; do not tear down playback or the call on a missed heartbeat.
-      await receiveLobby(await callLobby("join"));
-    }else await receiveLobby(data);
+    if(state.lobbyLeaving||!state.mode)return;
+    if(!data?.joined)await receiveLobby(await callLobby("join"));else await receiveLobby(data);
   }catch(err){
     console.warn("Movie lobby:",err?.message||err);
   }finally{state.lobbyPolling=false;}
@@ -755,13 +707,13 @@ async function enterCinema(){
     state.room=room;state.revision=-1;state.sourcePath=null;state.lobbyMismatchSince=0;
     try{sessionStorage.setItem("cinema-open-watch","1");}catch(_){}
     show("watchView");
-    $("backHomeBtn").textContent="← Leave screening";
+    $("backHomeBtn").textContent="← End screening";
     updatePlayerIndicators();
     await refreshMovies();
     await applyRoom({...room});
     setChatOpen(false);
     // Chat and Realtime are recoverable enhancements. Their failures never close the movie.
-    loadChatHistory(id).catch(err=>console.warn("Chat:",err));
+    syncSpaceChat(state.lobby).catch(err=>console.warn("Chat:",err));
     subscribeCinema(id).catch(err=>console.warn("Realtime:",err));
     loadNewChat(id).catch(err=>console.warn("Chat:",err));
   }catch(err){
@@ -777,7 +729,6 @@ async function leaveCinema(){
   resetPlayerControls();
   try{sessionStorage.removeItem("cinema-open-watch");}catch(_){}
   setChatOpen(false);
-  resetChat();
   const wasThere=!!state.room;
   ++state.token;
   if(state.channel){
@@ -818,8 +769,7 @@ async function selectMovie(movie){
   if(!state.room)return;
   if(state.mode==="solo"){await startSolo(movie);return;}
   if(state.room.library_path===movie.path)return;
-  if(state.room.is_playing && !window.confirm("Change the movie for both of you?"))return;
-  await updateSharedPlayback(movie.path,0,false);
+  inform("End the screening and send a new movie invitation from your space.");
 }
 function updatePlayingTitle(){
   const movie=currentMovie();
@@ -936,19 +886,21 @@ function updateClock(){
 // One signaling/presence channel spans the entire Together experience.
 const CALL_TOPIC="lobby:00000000-0000-0000-0000-000000000001";
 async function connectLobbyCall(){
-  if(state.callChannel||state.callConnecting||state.mode!=="together"||!state.lobby?.joined||state.lobbyLeaving)return;
+  if(state.callChannel||state.callConnecting||!state.mode||!state.lobby?.joined||state.lobbyLeaving)return;
   state.callConnecting=true;
   const generation=++state.callGeneration;
   try{
     const {data:{session}}=await db.auth.getSession();
     if(!session?.access_token)throw Error("Guest session expired.");
     await db.realtime.setAuth(session.access_token);
-    if(generation!==state.callGeneration||state.mode!=="together"||!state.lobby?.joined)return;
+    if(generation!==state.callGeneration||!state.mode||!state.lobby?.joined)return;
     const channel=db.channel(CALL_TOPIC,{config:{private:true,broadcast:{ack:true,self:false},presence:{key:state.user.id}}});
     state.callChannel=channel;
     cinemaCall.attach(channel);
     channel
       .on("broadcast",{event:"cinema-call-v1"},({payload})=>cinemaCall.onMessage(payload,channel))
+      .on("broadcast",{event:"space-chat"},()=>{if(state.chatRoomId)loadNewChat(state.chatRoomId).catch(console.warn);})
+      .on("broadcast",{event:"space-updated"},()=>pollLobby().catch(console.warn))
       .on("presence",{event:"sync"},()=>{
         if(state.callChannel!==channel)return;
         const partner=state.persona==="Kittu"?"Subbu":"Kittu";
@@ -987,7 +939,7 @@ async function subscribeCinema(id){
     .on("postgres_changes",{event:"UPDATE",schema:"public",table:"watch_rooms",filter:"id=eq."+id},
       ({new:incoming})=>applyRoom(incoming).catch(console.error))
     .on("postgres_changes",{event:"INSERT",schema:"public",table:"watch_chat_messages",filter:"room_id=eq."+id},
-      ({new:message})=>{if(state.room?.id===id)appendChatMessage(message);})
+      ()=>{if(state.chatRoomId===id)loadNewChat(id).catch(console.warn);})
     .on("presence",{event:"sync"},()=>{
       const found=new Map();
       Object.values(channel.presenceState()||{}).flat().forEach(p=>{if(p.persona)found.set(p.persona,p)});
@@ -1045,7 +997,7 @@ function resetChat(){
   updateUnread();
 }
 function appendChatMessage(message,{initial=false}={}){
-  if(!message||!state.room || message.room_id!==state.room.id)return;
+  if(!message||message.room_id!==state.chatRoomId)return;
   const id=Number(message.id);
   if(!Number.isSafeInteger(id)||state.chatSeenIds.has(id))return;
   const list=$("chatMessages");
@@ -1082,46 +1034,35 @@ function appendChatMessage(message,{initial=false}={}){
   }
 }
 async function loadChatHistory(roomId){
-  if(!state.room || state.room.id!==roomId)return;
-  const {data,error}=await db.from("watch_chat_messages")
-    .select("id,room_id,sender_user_id,sender_persona,body,created_at")
-    .eq("room_id",roomId).order("id",{ascending:false}).limit(100);
-  if(error){inform("Chat couldn't load. "+error.message);return;}
-  if(state.room?.id!==roomId)return;
-  for(const message of (data||[]).reverse())appendChatMessage(message,{initial:true});
+  if(state.chatRoomId!==roomId||state.chatLoading)return;
+  state.chatLoading=true;const generation=state.chatGeneration;
+  try{
+    const {data,error}=await db.from("watch_chat_messages").select("id,room_id,sender_user_id,sender_persona,body,created_at").eq("room_id",roomId).order("id",{ascending:false}).limit(100);
+    if(error)throw error;
+    if(state.chatRoomId!==roomId||generation!==state.chatGeneration)return;
+    for(const message of (data||[]).reverse())appendChatMessage(message,{initial:true});
+    state.chatReady=true;
+  }finally{if(generation===state.chatGeneration)state.chatLoading=false;}
 }
 async function loadNewChat(roomId){
-  if(!state.room || state.room.id!==roomId || state.chatLoading)return;
-  state.chatLoading=true;
+  if(state.chatRoomId!==roomId||state.chatLoading||!state.chatReady)return;
+  state.chatLoading=true;const generation=state.chatGeneration;
   try{
-    const {data,error}=await db.from("watch_chat_messages")
-      .select("id,room_id,sender_user_id,sender_persona,body,created_at")
-      .eq("room_id",roomId).gt("id",state.chatLastId).order("id",{ascending:true}).limit(100);
+    const {data,error}=await db.from("watch_chat_messages").select("id,room_id,sender_user_id,sender_persona,body,created_at").eq("room_id",roomId).gt("id",state.chatLastId).order("id",{ascending:true}).limit(100);
     if(error)throw error;
-    if(state.room?.id!==roomId)return;
+    if(state.chatRoomId!==roomId||generation!==state.chatGeneration)return;
     for(const message of data||[])appendChatMessage(message);
-  }finally{state.chatLoading=false;}
+  }finally{if(generation===state.chatGeneration)state.chatLoading=false;}
 }
 async function sendChatMessage(event){
-  event.preventDefault();
-  if(state.chatSending||!state.room)return;
-  const roomId=state.room.id;
-  const message=$("chatInput").value.trim();
-  if(!message||message.length>500)return;
-  state.chatSending=true;
-  $("chatSendBtn").disabled=true;
+  event.preventDefault();if(state.chatSending||!state.chatRoomId)return;
+  const roomId=state.chatRoomId,message=$("chatInput").value.trim();if(!message||message.length>500)return;
+  state.chatSending=true;$("chatSendBtn").disabled=true;
   try{
-    const {error}=await db.rpc("send_cinema_chat",{
-      p_room_id:roomId,p_message:message
-    });
+    const {error}=await db.rpc("send_cinema_chat",{p_room_id:roomId,p_message:message});
     if(error)throw error;
-    if(state.room?.id===roomId){
-      $("chatInput").value="";
-      await loadNewChat(roomId);
-      $("chatInput").focus();
-    }
-  }catch(err){inform(err?.message||"Couldn't send message.");}
-  finally{state.chatSending=false;$("chatSendBtn").disabled=false;}
+    if(state.chatRoomId===roomId){$("chatInput").value="";spaceHint("space-chat");await loadNewChat(roomId);$("chatInput").focus();}
+  }catch(err){inform(err?.message||"Couldn't send message.");}finally{state.chatSending=false;$("chatSendBtn").disabled=false;}
 }
 async function skipSeconds(delta){
   if(state.skipBusy||!state.room?.library_path)return;
@@ -1191,14 +1132,19 @@ function bindEvents(){
   $("togetherModeBtn").addEventListener("click",()=>enterLobby().catch(err=>inform(err.message)));
   $("callModeBtn").addEventListener("click",()=>enterLobby({openCall:true}).catch(err=>inform(err.message)));
   $("soloBackBtn").addEventListener("click",()=>returnToChoices().catch(err=>inform(err.message)));
-  $("leaveLobbyBtn").addEventListener("click",()=>returnToChoices().catch(err=>inform(err.message)));
+  $("spaceCallBtn").addEventListener("click",()=>cinemaCall.open());
+  $("spaceRefreshBtn").addEventListener("click",async()=>{await refreshMovies();renderLobby();});
+  $("spaceMovieSearch").addEventListener("input",renderLobby);
+  const inviteAction=action=>{const l=state.lobby;if(!l)return;const own=state.persona==="Kittu"?l.kittu_pick:l.subbu_pick;const other=state.persona==="Kittu"?l.subbu_pick:l.kittu_pick;chooseLobbyMovie(action,action==="cancel"?own:other);};
+  $("spaceInviteAccept").addEventListener("click",()=>inviteAction("accept"));
+  $("spaceInviteDecline").addEventListener("click",()=>inviteAction("decline"));
+  $("spaceInviteCancel").addEventListener("click",()=>inviteAction("cancel"));
   $("watchTogetherBtn").addEventListener("click",()=>{
     if(state.movies[0])startSolo(state.movies[0]).catch(err=>inform(err.message));
   });
   $("backHomeBtn").addEventListener("click",async()=>{
     try{
-      if(state.mode==="solo")await showHome();
-      else await returnToChoices();
+      await returnToChoices();
     }catch(err){inform(err?.message||"Couldn't leave screening.");}
   });
   $("refreshLibraryBtn").addEventListener("click",refreshMovies);
@@ -1270,7 +1216,7 @@ function bindEvents(){
     if(theatre.classList.contains("theatre-expanded")){theatre.classList.remove("theatre-expanded");updatePlayerIndicators();}
     else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
     else if(theatre.requestFullscreen)theatre.requestFullscreen().catch(()=>expand());
-    else if(state.mode==="together")expand();
+    else if(state.lobby?.joined||state.mode==="together")expand();
     else if(player.webkitEnterFullscreen)player.webkitEnterFullscreen();
     else expand();
   });
@@ -1381,17 +1327,16 @@ function bindEvents(){
   });
   setInterval(()=>{
     if(!$("watchView").hidden&&state.mode==="together")keepWatching();
-    if(state.mode==="together"&&(!$("lobbyView").hidden||!$("watchView").hidden))
+    if(state.mode&&(!$("lobbyView").hidden||!$("watchView").hidden||!$("homeView").hidden))
       pollLobby(true).catch(console.warn);
   },20000);
   setInterval(()=>{
-    if(state.mode==="together"&&(!$("lobbyView").hidden||!$("watchView").hidden))
+    if(state.mode&&(!$("lobbyView").hidden||!$("watchView").hidden||!$("homeView").hidden))
       pollLobby(false).catch(console.warn);
   },4000);
   setInterval(()=>{
-    if(state.mode==="together"&&!$("watchView").hidden && state.room)
-      loadNewChat(state.room.id).catch(err=>console.warn("Chat reconnect:",err));
-  },6000);
+    if(state.chatRoomId&&state.mode)loadNewChat(state.chatRoomId).catch(err=>console.warn("Chat reconnect:",err));
+  },3000);
   setInterval(async()=>{
     if(state.mode==="together"&&!$("watchView").hidden && state.room){
       try{
@@ -1409,10 +1354,10 @@ function bindEvents(){
     }
   },7000);
   window.addEventListener("online",()=>{
-    if(state.mode==="together"){pollLobby(true).catch(console.warn);keepWatching().catch(console.warn);}
+    if(state.mode){pollLobby(true).catch(console.warn);keepWatching().catch(console.warn);}
   });
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible"&&state.mode==="together"){
+    if(document.visibilityState==="visible"&&state.mode){
       if(!$("watchView").hidden)keepWatching().catch(console.error);
       pollLobby(true).catch(console.error);
     }
@@ -1443,13 +1388,12 @@ async function boot(){
     intent=sessionStorage.getItem("cinema-intent")||"";
     soloPath=sessionStorage.getItem("cinema-solo-path")||"";
   }catch(_){}
-  if(intent==="together"){
-    await enterLobby();
-  }else if(intent==="solo"){
-    await showHome({release:false});
+  if(intent==="solo"){
+    await enterLobby({stayInSpace:true});
     const movie=state.movies.find(m=>m.path===soloPath);
-    if(movie)await startSolo(movie);
-  }else showExperienceChooser();
+    if(movie&&!state.lobby?.selected_path)await startSolo(movie);
+    else if(state.lobby?.selected_path)await receiveLobby(state.lobby);
+  }else await enterLobby();
 }
 boot().catch(err=>{
   console.warn("Cinema startup:",err);
