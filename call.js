@@ -6,8 +6,17 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     remote:$("callRemote"),local:$("callLocal"),video:$("callVideo"),voice:$("callVoice"),
     accept:$("callAccept"),decline:$("callDecline"),end:$("callEnd"),mic:$("callMic"),
     camera:$("callCamera"),min:$("callMin"),move:$("callMove"),quality:$("callQuality"),
-    volume:$("callVolume"),resume:$("callAudioResume")};
+    volume:$("callVolume"),resume:$("callAudioResume"),layoutToggle:$("callLayoutToggle"),split:$("splitLayoutBtn"),floating:$("floatingLayoutBtn"),theatre:$("theatre"),localTile:$("callLocalTile"),remoteTile:$("callRemoteTile"),localName:$("callLocalName"),remoteName:$("callRemoteName"),localAvatar:$("callLocalAvatar"),remoteAvatar:$("callRemoteAvatar"),localState:$("callLocalState"),remoteState:$("callRemoteState"),micLabel:$("callMicLabel"),cameraLabel:$("callCameraLabel"),endLabel:$("callEndLabel")};
   let channel=null,ready=false,partnerPresent=false,c=null,collapsed=false,queue=Promise.resolve(),qualityTimer=null;
+  let layout="split";try{if(localStorage.getItem("cinema-call-layout")==="floating")layout="floating";}catch(_){}
+  function setLayout(value){layout=value;try{localStorage.setItem("cinema-call-layout",value);}catch(_){}open();}
+  function renderLayout(){
+    const effective=layout==="split"&&!el.panel.hidden&&!collapsed?"split":"floating";
+    el.theatre.dataset.callLayout=effective;
+    el.split.setAttribute("aria-pressed",String(layout==="split"));el.floating.setAttribute("aria-pressed",String(layout==="floating"));
+    el.layoutToggle.textContent=layout==="split"?"Floating":"Split";
+    el.layoutToggle.setAttribute("aria-label",layout==="split"?"Switch to floating call":"Switch to split call");
+  }
   const other=()=>getIdentity().persona==="Kittu"?"Subbu":"Kittu";
   const supported=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices?.getUserMedia);
   function render(){
@@ -21,11 +30,11 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     el.camera.hidden=!c?.video;
     el.camera.disabled=!c?.videoSender||!!c?.cameraBusy;
     el.mic.disabled=!c?.stream;
-    el.mic.textContent=c?.muted?"Unmute":"Mute";
+    el.micLabel.textContent=c?.muted?"Unmute":"Mute";
     el.mic.setAttribute("aria-pressed",String(!!c?.muted));
-    el.camera.textContent=c?.cameraOff?"Camera on":"Camera off";
+    el.cameraLabel.textContent=c?.cameraOff?"Camera on":"Camera off";
     el.camera.setAttribute("aria-pressed",String(!!c?.cameraOff));
-    el.end.textContent=c?.phase==="ringing"?"Cancel":"End";
+    el.endLabel.textContent=c?.phase==="ringing"?"Cancel":"End";
     el.panel.classList.toggle("call-minimized",collapsed);
     el.body.hidden=collapsed;
     el.min.textContent=collapsed?"Expand":"Minimize";
@@ -33,6 +42,15 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     el.panel.classList.toggle("call-idle",!c||c.phase==="incoming"||c.phase==="ringing");
     el.panel.classList.toggle("call-active",!!c&&["connecting","connected"].includes(c.phase));
     el.open.classList.toggle("active",!!c);
+    const person=getIdentity().persona||"You", partner=other();
+    const localOn=!!(c?.video&&!c.cameraOff&&c.stream?.getVideoTracks().some(t=>t.readyState!=="ended"));
+    const remoteOn=!!(c?.video&&!c.remoteCameraOff&&el.remote.srcObject?.getVideoTracks().some(t=>t.readyState!=="ended"&&!t.muted));
+    el.localTile.classList.toggle("has-camera",localOn);el.remoteTile.classList.toggle("has-camera",remoteOn);
+    el.localName.textContent=person+" (you)";el.remoteName.textContent=partner;
+    el.localAvatar.textContent=person.charAt(0);el.remoteAvatar.textContent=partner.charAt(0);
+    el.localState.textContent=localOn?(c?.muted?"Muted":""):"Camera off"+(c?.muted?" · Muted":"");
+    el.remoteState.textContent=remoteOn?"":partnerPresent?"Camera off":"Not here yet";
+    renderLayout();
   }
   function status(s){el.status.textContent=s;}
   function open(){el.panel.hidden=false;collapsed=false;render();if(!c)status(!ready?"Connecting to the private room…":!partnerPresent?"Waiting for "+other()+" to join…":"Call "+other());}
@@ -119,7 +137,8 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
         if(!el.remote.srcObject)el.remote.srcObject=new MediaStream();
         el.remote.srcObject.addTrack(e.track);
       }
-      el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
+      if(e.track?.kind==="video"){e.track.addEventListener("mute",render);e.track.addEventListener("unmute",render);e.track.addEventListener("ended",render);}
+      render();el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
     };
     pc.onconnectionstatechange=()=>{
       if(c!==call)return;
@@ -175,6 +194,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       if(p.type==="end"||p.type==="decline"||p.type==="busy"){
         end(p.type==="decline"?"Call declined":p.type==="busy"?other()+" is busy":"Call ended",false);return;
       }
+      if(p.type==="camera-state"&&typeof p.off==="boolean"){call.remoteCameraOff=p.off;render();return;}
       if(p.type==="accept"&&call.phase==="ringing"){
         setPhase(call,"connecting","Waiting for media permission…");arm(call,60000);
         if(!await media(call))return;
@@ -199,13 +219,16 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     }catch(e){fail(call,e);}
   }
   function bind(){
-    el.open.addEventListener("click",()=>{if(el.panel.hidden||collapsed)open();else if(!c)el.panel.hidden=true;else{collapsed=true;render();}});
+    el.open.addEventListener("click",()=>{if(el.panel.hidden||collapsed)open();else if(!c){el.panel.hidden=true;render();}else{collapsed=true;render();}});
+    el.split.addEventListener("click",()=>setLayout("split"));
+    el.floating.addEventListener("click",()=>setLayout("floating"));
+    el.layoutToggle.addEventListener("click",()=>setLayout(layout==="split"?"floating":"split"));
     el.video.addEventListener("click",()=>start(true));
     el.voice.addEventListener("click",()=>start(false));
     el.accept.addEventListener("click",accept);
-    el.decline.addEventListener("click",()=>{if(c)signal(c,"decline").catch(()=>{});end("Call declined",false);el.panel.hidden=true;});
+    el.decline.addEventListener("click",()=>{if(c)signal(c,"decline").catch(()=>{});end("Call declined",false);el.panel.hidden=true;render();});
     el.end.addEventListener("click",()=>end());
-    el.min.addEventListener("click",()=>{if(!c){el.panel.hidden=true;return;}collapsed=!collapsed;render();});
+    el.min.addEventListener("click",()=>{if(!c){el.panel.hidden=true;render();return;}collapsed=!collapsed;render();});
     el.move.addEventListener("click",()=>el.panel.classList.toggle("call-left"));
     el.mic.addEventListener("click",()=>{if(!c?.stream)return;c.muted=!c.muted;c.stream.getAudioTracks().forEach(t=>t.enabled=!c.muted);render();});
     el.camera.addEventListener("click",async()=>{
@@ -215,14 +238,14 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
         if(!call.cameraOff){
           await call.videoSender.replaceTrack(null);
           call.stream.getVideoTracks().forEach(t=>{t.stop();call.stream.removeTrack(t);});
-          call.cameraOff=true;
+          call.cameraOff=true;signal(call,"camera-state",{off:true}).catch(()=>{});
         }else{
           const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30},facingMode:"user"},audio:false});
           const track=stream.getVideoTracks()[0];
           if(c!==call){stream.getTracks().forEach(t=>t.stop());return;}
           try{await call.videoSender.replaceTrack(track);}catch(e){track.stop();throw e;}
           if(c!==call){track.stop();return;}
-          call.stream.addTrack(track);call.cameraOff=false;await applyQuality(call.pc);
+          call.stream.addTrack(track);call.cameraOff=false;signal(call,"camera-state",{off:false}).catch(()=>{});await applyQuality(call.pc);
         }
       }catch(e){notify(e?.message||"Could not change camera.");}
       finally{call.cameraBusy=false;if(c===call)render();}
@@ -241,12 +264,13 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
       if(typeof host.moveBefore==="function"&&dock.isConnected&&host.isConnected){
         try{host.moveBefore(dock,null);}catch(_){host.appendChild(dock);}
       }else host.appendChild(dock);
+      render();
       if(el.local.srcObject)el.local.play().catch(()=>{});
       if(el.remote.srcObject)el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
     },
     attach(ch){channel=ch;ready=false;partnerPresent=false;render();},
     setReady(value){ready=value;if(!value){partnerPresent=false;if(c)end("Call disconnected",false);}if(!c&&!el.panel.hidden)status(!ready?"Connecting to the private room…":!partnerPresent?"Waiting for "+other()+" to join…":"Call "+other());render();},
-    setPartnerPresent(value){const was=partnerPresent;partnerPresent=!!value;if(was&&!partnerPresent&&c)end(other()+" left the call room.",false);if(!c&&!el.panel.hidden&&was!==partnerPresent)status(partnerPresent?"Call "+other():"Waiting for "+other()+" to join…");render();},
+    setPartnerPresent(value){const was=partnerPresent;partnerPresent=!!value;if(was&&!partnerPresent&&c)end(other()+" left the call room.",false);if(!was&&partnerPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();if(!c&&!el.panel.hidden&&was!==partnerPresent)status(partnerPresent?"Call "+other():"Waiting for "+other()+" to join…");render();},
     onMessage(payload,ch){queue=queue.then(()=>{if(channel===ch)return receive(payload);}).catch(console.warn);},
     detach(){if(c)end();channel=null;ready=false;partnerPresent=false;el.panel.hidden=true;collapsed=false;render();}
   };

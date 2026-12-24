@@ -42,7 +42,7 @@ function show(view){
   document.body.dataset.screen=view;
   document.body.dataset.mode=state.mode||"";
   if(state.mode==="together"&&(view==="watchView"||view==="lobbyView")){
-    cinemaCall.moveTo(view==="watchView"?$("playerShell"):$("lobbyCallDock"));
+    cinemaCall.moveTo(view==="watchView"?$("watchCallDock"):$("lobbyCallDock"));
   }
   if(view==="watchView")resetPlayerControls();
   else clearPlayerControlsTimer();

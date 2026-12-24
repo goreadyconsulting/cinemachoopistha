@@ -176,13 +176,17 @@
     <div class="watch-shell">
       <div class="watch-top">
         <button type="button" id="backHomeBtn" class="back-button" aria-label="Leave screening"><span aria-hidden="true">←</span> Leave screening</button>
+        <div id="watchLayout" class="watch-layout" role="group" aria-label="Call layout">
+          <button type="button" id="splitLayoutBtn" aria-pressed="true" title="Movie beside the call"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m0-8h6"/></svg><span>Split</span></button>
+          <button type="button" id="floatingLayoutBtn" aria-pressed="false" title="Floating mini call"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="13" y="7" width="5" height="5" rx="1"/></svg><span>Floating</span></button>
+        </div>
         <div class="watch-together-top" hidden>
           <div id="presenceKittu" class="presence-profile"><span class="presence-circle">K</span><span>Kittu</span></div>
           <div id="presenceSubbu" class="presence-profile"><span class="presence-circle">S</span><span>Subbu</span></div>
         </div>
       </div>
 
-      <section class="theatre" aria-label="Video player">
+      <section id="theatre" class="theatre" aria-label="Video player" data-call-layout="floating">
         <div class="screen controls-visible" id="playerShell">
           <video id="player" playsinline preload="metadata" crossorigin="anonymous"></video>
           <div id="playerEmpty" class="screen-empty">
@@ -191,40 +195,6 @@
           </div>
           <div id="loadingVideo" class="loading-video" hidden aria-live="polite"><span class="spinner"></span></div>
           <button id="localPlayBtn" type="button" class="tap-to-play" hidden><span aria-hidden="true">▶</span> Tap to play</button>
-          <div id="callDock" class="call-dock">
-          <button id="callOpen" class="call-open" type="button" aria-label="Video or voice call" title="Connecting to the private room" disabled>
-            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg>
-            <span>Call</span>
-          </button>
-          <aside id="callPanel" class="call-panel call-idle" aria-label="Private video and voice call" hidden>
-            <header class="call-header">
-              <div class="call-heading"><span id="callStatus" role="status" aria-live="polite">Call your partner</span><small id="callQuality"></small></div>
-              <button id="callMove" type="button" title="Move to opposite corner" aria-label="Move call panel">⇄</button>
-              <button id="callMin" type="button" title="Minimize or expand call">Minimize</button>
-            </header>
-            <div id="callBody" class="call-body">
-              <div id="callInvite" class="call-options">
-                <button id="callVideo" type="button">Video call</button>
-                <button id="callVoice" type="button">Voice call</button>
-              </div>
-              <div id="callIncoming" class="call-options" hidden>
-                <button id="callAccept" type="button">Accept</button>
-                <button id="callDecline" type="button">Decline</button>
-              </div>
-              <div class="call-stage">
-                <video id="callRemote" autoplay playsinline aria-label="Partner camera"></video>
-                <video id="callLocal" autoplay muted playsinline aria-label="Your camera preview"></video>
-              </div>
-              <button id="callAudioResume" type="button" hidden>Enable call audio</button>
-              <div id="callActions" class="call-actions" hidden>
-                <button id="callMic" type="button" aria-pressed="false">Mute</button>
-                <button id="callCamera" type="button" aria-pressed="false">Camera off</button>
-                <button id="callEnd" type="button">End</button>
-                <label class="call-volume">Call volume <input id="callVolume" type="range" min="0" max="1" step=".05" value="1" aria-label="Call volume"></label>
-              </div>
-            </div>
-          </aside>
-          </div>
           <div class="playbar" id="playerControls" aria-label="Video playback controls">
           <div class="playbar-track">
             <span id="currentTime" class="sr-only">0:00</span>
@@ -262,6 +232,51 @@
             </div>
           </div>
         </div>
+        </div>
+        <div id="watchCallDock" class="watch-call-dock">
+          <div id="callDock" class="call-dock">
+          <button id="callOpen" class="call-open" type="button" aria-label="Video or voice call" title="Connecting to the private room" disabled>
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg>
+            <span>Call</span>
+          </button>
+          <aside id="callPanel" class="call-panel call-idle" aria-label="Private video and voice call" hidden>
+            <header class="call-header">
+              <div class="call-heading"><span id="callStatus" role="status" aria-live="polite">Call your partner</span><small id="callQuality"></small></div>
+              <button id="callMove" type="button" title="Move to opposite corner" aria-label="Move call panel">⇄</button>
+              <button id="callLayoutToggle" type="button" title="Switch movie call layout" aria-label="Switch movie call layout">Floating</button>
+              <button id="callMin" type="button" title="Minimize or expand call">Minimize</button>
+            </header>
+            <div id="callBody" class="call-body">
+              <div id="callInvite" class="call-options">
+                <button id="callVideo" type="button">Video call</button>
+                <button id="callVoice" type="button">Voice call</button>
+              </div>
+              <div id="callIncoming" class="call-options" hidden>
+                <button id="callAccept" type="button">Accept</button>
+                <button id="callDecline" type="button">Decline</button>
+              </div>
+              <div class="call-stage">
+                <div class="call-tile call-tile-remote" id="callRemoteTile">
+                  <div class="call-avatar" id="callRemoteAvatar" aria-hidden="true">S</div>
+                  <video id="callRemote" autoplay playsinline aria-label="Partner camera"></video>
+                  <div class="call-tile-label"><span id="callRemoteName">Partner</span><span id="callRemoteState">Camera off</span></div>
+                </div>
+                <div class="call-tile call-tile-local" id="callLocalTile">
+                  <div class="call-avatar" id="callLocalAvatar" aria-hidden="true">K</div>
+                  <video id="callLocal" autoplay muted playsinline aria-label="Your camera preview"></video>
+                  <div class="call-tile-label"><span id="callLocalName">You</span><span id="callLocalState">Camera off</span></div>
+                </div>
+              </div>
+              <button id="callAudioResume" type="button" hidden>Enable call audio</button>
+              <div id="callActions" class="call-actions" hidden>
+                <button id="callMic" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/></svg><span id="callMicLabel">Mute</span></button>
+                <button id="callCamera" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><span id="callCameraLabel">Camera off</span></button>
+                <button id="callEnd" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 15c0-4 4-6 9-6s9 2 9 6v2l-5 1-2-4h-4l-2 4-5-1z"/></svg><span id="callEndLabel">End</span></button>
+                <label class="call-volume">Call volume <input id="callVolume" type="range" min="0" max="1" step=".05" value="1" aria-label="Call volume"></label>
+              </div>
+            </div>
+          </aside>
+          </div>
         </div>
       </section>
       <div class="watch-info">
