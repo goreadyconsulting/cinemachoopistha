@@ -1,0 +1,240 @@
+// Private, opt-in WebRTC calls; the movie player is never used as a media source.
+export function createCinemaCall({getIdentity,notify,iceServers}){
+  const $=id=>document.getElementById(id);
+  const el={panel:$("callPanel"),body:$("callBody"),open:$("callOpen"),status:$("callStatus"),
+    invite:$("callInvite"),incoming:$("callIncoming"),actions:$("callActions"),
+    remote:$("callRemote"),local:$("callLocal"),video:$("callVideo"),voice:$("callVoice"),
+    accept:$("callAccept"),decline:$("callDecline"),end:$("callEnd"),mic:$("callMic"),
+    camera:$("callCamera"),min:$("callMin"),move:$("callMove"),quality:$("callQuality"),
+    volume:$("callVolume"),resume:$("callAudioResume")};
+  let channel=null,ready=false,c=null,collapsed=false,queue=Promise.resolve(),qualityTimer=null;
+  const other=()=>getIdentity().persona==="Kittu"?"Subbu":"Kittu";
+  const supported=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices?.getUserMedia);
+  function render(){
+    el.open.disabled=!ready||!supported();
+    el.open.title=supported()?(ready?"Video or voice call":"Connecting to the private room"):"Calls are unavailable in this browser";
+    el.invite.hidden=!!c;
+    el.incoming.hidden=c?.phase!=="incoming";
+    el.actions.hidden=!c||c.phase==="incoming";
+    el.camera.hidden=!c?.video;
+    el.camera.disabled=!c?.videoSender||!!c?.cameraBusy;
+    el.mic.disabled=!c?.stream;
+    el.mic.textContent=c?.muted?"Unmute":"Mute";
+    el.mic.setAttribute("aria-pressed",String(!!c?.muted));
+    el.camera.textContent=c?.cameraOff?"Camera on":"Camera off";
+    el.camera.setAttribute("aria-pressed",String(!!c?.cameraOff));
+    el.end.textContent=c?.phase==="ringing"?"Cancel":"End";
+    el.panel.classList.toggle("call-minimized",collapsed);
+    el.body.hidden=collapsed;
+    el.min.textContent=collapsed?"Expand":"Minimize";
+    el.panel.classList.toggle("call-voice",!c?.video);
+    el.panel.classList.toggle("call-idle",!c||c.phase==="incoming"||c.phase==="ringing");
+    el.panel.classList.toggle("call-active",!!c&&["connecting","connected"].includes(c.phase));
+    el.open.classList.toggle("active",!!c);
+  }
+  function status(s){el.status.textContent=s;}
+  function open(){el.panel.hidden=false;collapsed=false;render();}
+  function setPhase(call,phase,message){if(c!==call)return;call.phase=phase;status(message);render();}
+  function clearCall(){
+    const old=c;c=null;clearInterval(qualityTimer);qualityTimer=null;
+    if(old){clearTimeout(old.timeout);clearTimeout(old.disconnectTimer);
+      old.pc?.close();old.stream?.getTracks().forEach(t=>t.stop());}
+    el.local.srcObject=null;el.remote.srcObject=null;el.resume.hidden=true;
+    el.quality.textContent="";render();
+  }
+  function signal(call,type,extra={}){
+    if(!channel||!ready)return Promise.reject(Error("Call signaling is disconnected."));
+    const ch=channel;
+    const payload={id:call.id,type,from:getIdentity().persona,to:other(),...extra};
+    return ch.send({type:"broadcast",event:"cinema-call-v1",payload}).then(result=>{
+      if(result!=="ok")throw Error("Call signal was not delivered.");
+    });
+  }
+  function end(message="Call ended",send=true){
+    const old=c;
+    if(send&&old&&ready)signal(old,"end").catch(()=>{});
+    clearCall();status(message);
+  }
+  function arm(call,ms=45000){
+    clearTimeout(call.timeout);
+    call.timeout=setTimeout(()=>{if(c===call)end("Call timed out. Try again.");},ms);
+  }
+  function newCall(id,video,phase){return {id,video,phase,stream:null,pc:null,
+    pending:[],muted:false,cameraOff:false,cameraBusy:false,videoSender:null,timeout:null,disconnectTimer:null};}
+  async function media(call){
+    if(!supported())throw Error("This browser does not support camera or microphone access.");
+    const stream=await navigator.mediaDevices.getUserMedia({
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+      video:call.video?{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30},facingMode:"user"}:false
+    });
+    if(c!==call){stream.getTracks().forEach(t=>t.stop());return false;}
+    call.stream=stream;el.local.srcObject=stream;render();return true;
+  }
+  async function applyQuality(pc){
+    for(const sender of pc.getSenders()){
+      if(sender.track?.kind!=="video")continue;
+      try{
+        sender.track.contentHint="motion";
+        const p=sender.getParameters();
+        if(!p.encodings?.length)continue;
+        p.encodings[0].maxBitrate=3500000;
+        p.encodings[0].maxFramerate=30;
+        p.degradationPreference="balanced";
+        await sender.setParameters(p);
+      }catch(_){/* Browser still uses its adaptive defaults. */}
+    }
+  }
+  function monitor(call){
+    clearInterval(qualityTimer);
+    qualityTimer=setInterval(async()=>{
+      if(c!==call||!call.pc)return;
+      try{
+        const stats=await call.pc.getStats();
+        if(c!==call)return;
+        let width=0,height=0,fps=0;
+        stats.forEach(r=>{if(r.type==="inbound-rtp"&&(r.kind==="video"||r.mediaType==="video")&&r.frameHeight){
+          if(r.frameHeight>height){width=r.frameWidth;height=r.frameHeight;fps=r.framesPerSecond||0;}
+        }});
+        el.quality.textContent=height?height+"p"+(fps?" · "+Math.round(fps)+" fps":""):(call.video?"Adaptive quality":"Voice");
+        el.quality.title=width?width+" × "+height+" received":"";
+      }catch(_){}
+    },2500);
+  }
+  function peer(call){
+    const pc=new RTCPeerConnection({iceServers});
+    call.pc=pc;
+    for(const track of call.stream.getTracks()){
+      const sender=pc.addTrack(track,call.stream);
+      if(track.kind==="video")call.videoSender=sender;
+    }
+    pc.onicecandidate=e=>{
+      if(c===call&&e.candidate)signal(call,"ice",{candidate:e.candidate.toJSON()}).catch(()=>{});
+    };
+    pc.ontrack=e=>{
+      if(c!==call)return;
+      if(e.streams[0])el.remote.srcObject=e.streams[0];
+      else {
+        if(!el.remote.srcObject)el.remote.srcObject=new MediaStream();
+        el.remote.srcObject.addTrack(e.track);
+      }
+      el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
+    };
+    pc.onconnectionstatechange=()=>{
+      if(c!==call)return;
+      if(pc.connectionState==="connected"){
+        clearTimeout(call.timeout);clearTimeout(call.disconnectTimer);
+        setPhase(call,"connected","Connected");monitor(call);
+      }else if(pc.connectionState==="disconnected"){
+        status("Connection interrupted…");clearTimeout(call.disconnectTimer);
+        call.disconnectTimer=setTimeout(()=>{if(c===call)end("Connection lost. Call again.");},15000);
+      }else if(pc.connectionState==="failed")end("Connection failed. Try a different network.");
+    };
+    return pc;
+  }
+  async function flush(call){
+    if(!call.pc?.remoteDescription)return;
+    while(c===call&&call.pending.length){
+      try{await call.pc.addIceCandidate(call.pending.shift());}catch(_){}
+    }
+  }
+  async function fail(call,error){
+    if(c!==call)return;
+    const message=error?.name==="NotAllowedError"?"Allow camera and microphone access, then try again.":error?.name==="NotFoundError"?"Camera or microphone not found. Try voice call.":error?.message||"Unable to connect call.";
+    end(message);notify(message);
+  }
+  async function start(video){
+    if(c||!ready)return;
+    const call=newCall(crypto.randomUUID(),video,"ringing");c=call;
+    open();setPhase(call,"ringing","Calling "+other()+"…");arm(call);
+    try{await signal(call,"invite",{video});}catch(e){fail(call,e);}
+  }
+  async function accept(){
+    const call=c;if(call?.phase!=="incoming")return;
+    setPhase(call,"connecting","Waiting for media permission…");arm(call,60000);
+    try{
+      if(!await media(call))return;
+      peer(call);status("Connecting…");await signal(call,"accept");
+    }catch(e){fail(call,e);}
+  }
+  async function receive(p){
+    if(!ready||!p||p.from!==other()||p.to!==getIdentity().persona||
+      typeof p.id!=="string"||!/^[0-9a-f-]{36}$/i.test(p.id))return;
+    if(p.type==="invite"){
+      if(c){
+        // Simultaneous calls: deterministically keep the lower call ID.
+        if(c.phase==="ringing"&&p.id<c.id)clearCall();
+        else {if(c.id!==p.id)signal({id:p.id},"busy").catch(()=>{});return;}
+      }
+      c=newCall(p.id,p.video===true,"incoming");open();
+      status(other()+" is calling · "+(c.video?"Video":"Voice"));arm(c);return;
+    }
+    const call=c;if(!call||p.id!==call.id)return;
+    try{
+      if(p.type==="end"||p.type==="decline"||p.type==="busy"){
+        end(p.type==="decline"?"Call declined":p.type==="busy"?other()+" is busy":"Call ended",false);return;
+      }
+      if(p.type==="accept"&&call.phase==="ringing"){
+        setPhase(call,"connecting","Waiting for media permission…");arm(call,60000);
+        if(!await media(call))return;
+        const pc=peer(call);
+        await pc.setLocalDescription(await pc.createOffer());
+        if(c!==call)return;
+        await signal(call,"offer",{description:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}});
+        await applyQuality(pc);
+      }else if(p.type==="offer"&&call.phase==="connecting"&&call.pc?.signalingState==="stable"&&p.description?.type==="offer"){
+        await call.pc.setRemoteDescription(p.description);await flush(call);
+        if(c!==call)return;
+        await call.pc.setLocalDescription(await call.pc.createAnswer());
+        if(c!==call)return;
+        await signal(call,"answer",{description:{type:call.pc.localDescription.type,sdp:call.pc.localDescription.sdp}});
+        await applyQuality(call.pc);
+      }else if(p.type==="answer"&&call.pc?.signalingState==="have-local-offer"&&p.description?.type==="answer"){
+        await call.pc.setRemoteDescription(p.description);await flush(call);
+      }else if(p.type==="ice"&&p.candidate&&typeof p.candidate.candidate==="string"){
+        if(call.pc?.remoteDescription){try{await call.pc.addIceCandidate(p.candidate);}catch(_){}}
+        else if(call.pending.length<150)call.pending.push(p.candidate);
+      }
+    }catch(e){fail(call,e);}
+  }
+  function bind(){
+    el.open.addEventListener("click",()=>{if(el.panel.hidden||collapsed)open();else if(!c)el.panel.hidden=true;else{collapsed=true;render();}});
+    el.video.addEventListener("click",()=>start(true));
+    el.voice.addEventListener("click",()=>start(false));
+    el.accept.addEventListener("click",accept);
+    el.decline.addEventListener("click",()=>{if(c)signal(c,"decline").catch(()=>{});end("Call declined",false);el.panel.hidden=true;});
+    el.end.addEventListener("click",()=>end());
+    el.min.addEventListener("click",()=>{if(!c){el.panel.hidden=true;return;}collapsed=!collapsed;render();});
+    el.move.addEventListener("click",()=>el.panel.classList.toggle("call-left"));
+    el.mic.addEventListener("click",()=>{if(!c?.stream)return;c.muted=!c.muted;c.stream.getAudioTracks().forEach(t=>t.enabled=!c.muted);render();});
+    el.camera.addEventListener("click",async()=>{
+      const call=c;if(!call?.videoSender||call.cameraBusy)return;
+      call.cameraBusy=true;render();
+      try{
+        if(!call.cameraOff){
+          await call.videoSender.replaceTrack(null);
+          call.stream.getVideoTracks().forEach(t=>{t.stop();call.stream.removeTrack(t);});
+          call.cameraOff=true;
+        }else{
+          const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30},facingMode:"user"},audio:false});
+          const track=stream.getVideoTracks()[0];
+          if(c!==call){stream.getTracks().forEach(t=>t.stop());return;}
+          try{await call.videoSender.replaceTrack(track);}catch(e){track.stop();throw e;}
+          if(c!==call){track.stop();return;}
+          call.stream.addTrack(track);call.cameraOff=false;await applyQuality(call.pc);
+        }
+      }catch(e){notify(e?.message||"Could not change camera.");}
+      finally{call.cameraBusy=false;if(c===call)render();}
+    });
+    el.volume.addEventListener("input",()=>{el.remote.volume=Number(el.volume.value);});
+    el.resume.addEventListener("click",()=>el.remote.play().then(()=>el.resume.hidden=true).catch(()=>notify("Tap again to enable call audio.")));
+    window.addEventListener("pagehide",()=>{if(c)end("Call ended");});
+    render();
+  }
+  return {
+    bind,
+    attach(ch){channel=ch;ready=false;render();},
+    setReady(value){ready=value;render();if(!value&&c)end("Call disconnected",false);},
+    onMessage(payload,ch){queue=queue.then(()=>{if(channel===ch)return receive(payload);}).catch(console.warn);},
+    detach(){if(c)end();channel=null;ready=false;el.panel.hidden=true;collapsed=false;render();}
+  };
+}

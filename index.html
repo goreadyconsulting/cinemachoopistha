@@ -189,6 +189,38 @@
           </div>
           <div id="loadingVideo" class="loading-video" hidden aria-live="polite"><span class="spinner"></span></div>
           <button id="localPlayBtn" type="button" class="tap-to-play" hidden><span aria-hidden="true">▶</span> Tap to play</button>
+          <button id="callOpen" class="call-open" type="button" aria-label="Video or voice call" title="Connecting to the private room" disabled>
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg>
+            <span>Call</span>
+          </button>
+          <aside id="callPanel" class="call-panel call-idle" aria-label="Private video and voice call" hidden>
+            <header class="call-header">
+              <div class="call-heading"><span id="callStatus" role="status" aria-live="polite">Call your partner</span><small id="callQuality"></small></div>
+              <button id="callMove" type="button" title="Move to opposite corner" aria-label="Move call panel">⇄</button>
+              <button id="callMin" type="button" title="Minimize or expand call">Minimize</button>
+            </header>
+            <div id="callBody" class="call-body">
+              <div id="callInvite" class="call-options">
+                <button id="callVideo" type="button">Video call</button>
+                <button id="callVoice" type="button">Voice call</button>
+              </div>
+              <div id="callIncoming" class="call-options" hidden>
+                <button id="callAccept" type="button">Accept</button>
+                <button id="callDecline" type="button">Decline</button>
+              </div>
+              <div class="call-stage">
+                <video id="callRemote" autoplay playsinline aria-label="Partner camera"></video>
+                <video id="callLocal" autoplay muted playsinline aria-label="Your camera preview"></video>
+              </div>
+              <button id="callAudioResume" type="button" hidden>Enable call audio</button>
+              <div id="callActions" class="call-actions" hidden>
+                <button id="callMic" type="button" aria-pressed="false">Mute</button>
+                <button id="callCamera" type="button" aria-pressed="false">Camera off</button>
+                <button id="callEnd" type="button">End</button>
+                <label class="call-volume">Call volume <input id="callVolume" type="range" min="0" max="1" step=".05" value="1" aria-label="Call volume"></label>
+              </div>
+            </div>
+          </aside>
           <div class="playbar" id="playerControls" aria-label="Video playback controls">
           <div class="playbar-track">
             <span id="currentTime" class="sr-only">0:00</span>

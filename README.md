@@ -134,3 +134,10 @@ media load. Routine 7-second state polls of an unchanged revision do not force
 the local video position. Once video is ready and actually playing, a device
 more than 10 seconds behind may catch up forward; buffering or a local player
 ahead of the server time never triggers an automatic backwards correction.
+
+
+## In-screen private video / voice calls
+
+In Together mode, use **Call** inside the movie player. The other viewer explicitly accepts or declines. Video targets 1080p at 30 fps using adaptive WebRTC (actual received resolution/FPS is shown; network and hardware determine quality). Voice calls request only a microphone. Mute, camera off, volume, move, minimize and end controls are independent of synchronized playback. Ending or leaving the room releases local media tracks. Native iOS movie fullscreen may hide overlays; use inline theatre playback instead.
+
+The existing private watch channel carries ephemeral signaling only. The call migration authorizes broadcast for live PIN-verified room members. No audio/video is stored or routed through Supabase. The default uses public STUN; restrictive NATs may require a TURN relay with short-lived credentials from a trusted backend. Do not put permanent TURN secrets in this static public repository. Test permission prompts, incoming/declined calls, simultaneous calls, camera/mute, fullscreen/inline layout, leaving, and calls across Wi-Fi/mobile networks on both devices.

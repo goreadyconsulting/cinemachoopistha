@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
+import { createCinemaCall } from "./call.js";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -26,6 +27,7 @@ const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null
   mode:null,lobby:null,lobbyRenderKey:"",lobbyEntering:false,lobbyPolling:false,
   soloLastSaved:0 };
 let toastTimer=null;
+const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona}),notify:inform,iceServers:CALL_ICE_SERVERS});
 
 function inform(message){
   $("toast").textContent=message;
@@ -744,6 +746,7 @@ async function enterCinema(){
   }finally{state.joining=false;}
 }
 async function leaveCinema(){
+  cinemaCall.detach();
   if(state.mode==="solo")storeSoloProgress(true);
   resetPlayerControls();
   try{sessionStorage.removeItem("cinema-open-watch");}catch(_){}
@@ -908,8 +911,10 @@ async function subscribeCinema(id){
   const {data:{session}}=await db.auth.getSession();
   if(!session?.access_token)throw Error("Guest session expired.");
   await db.realtime.setAuth(session.access_token);
-  const channel=db.channel("watch:"+id,{config:{private:true,presence:{key:state.user.id}}});
+  const channel=db.channel("watch:"+id,{config:{private:true,broadcast:{ack:true,self:false},presence:{key:state.user.id}}});
+  cinemaCall.attach(channel);
   channel
+    .on("broadcast",{event:"cinema-call-v1"},({payload})=>cinemaCall.onMessage(payload,channel))
     .on("postgres_changes",{event:"UPDATE",schema:"public",table:"watch_rooms",filter:"id=eq."+id},
       ({new:incoming})=>applyRoom(incoming).catch(console.error))
     .on("postgres_changes",{event:"INSERT",schema:"public",table:"watch_chat_messages",filter:"room_id=eq."+id},
@@ -923,12 +928,14 @@ async function subscribeCinema(id){
   channel.subscribe(async (status,error)=>{
     if(state.channel!==channel)return;
     if(status==="SUBSCRIBED"){
+      cinemaCall.setReady(true);
       await channel.track({id:state.user.id,persona:state.persona});
       $("connectionState").classList.add("connected");
       $("connectionText").textContent="In sync";
       try{await applyRoom(await fetchRoom(id));}catch(err){console.warn(err);}
       loadNewChat(id).catch(err=>console.warn("Chat refresh:",err));
-    }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){
+    }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
+      cinemaCall.setReady(false);
       $("connectionState").classList.remove("connected");
       $("connectionText").textContent="Reconnecting…";
       console.warn("Realtime:",error?.message);
@@ -1100,6 +1107,7 @@ async function updatePresenceFromStatus(){
   try{await readStatus();}catch(err){console.warn(err);}
 }
 function bindEvents(){
+  cinemaCall.bind();
   $("chooseKittu").addEventListener("click",()=>choosePersona("Kittu"));
   $("chooseSubbu").addEventListener("click",()=>choosePersona("Subbu"));
   $("pinBackBtn").addEventListener("click",backToProfiles);
@@ -1190,7 +1198,10 @@ function bindEvents(){
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
     else if($("playerShell").parentElement.requestFullscreen){
       $("playerShell").parentElement.requestFullscreen().catch(()=>inform("Fullscreen isn't supported here."));
-    }else if(player.webkitEnterFullscreen)player.webkitEnterFullscreen();
+    }else if(player.webkitEnterFullscreen){
+      if(state.mode==="together"&&!$("callPanel").hidden)inform("Native fullscreen hides the call panel. Close the panel first.");
+      else player.webkitEnterFullscreen();
+    }
     else inform("Fullscreen isn't available on this device.");
   });
   if(!document.pictureInPictureEnabled || !player.requestPictureInPicture)$("pipBtn").hidden=true;
@@ -1335,6 +1346,7 @@ function bindEvents(){
   });
   db.auth.onAuthStateChange(event=>{
     if(event==="SIGNED_OUT" && state.user){
+      cinemaCall.detach();
       state.user=null;state.persona=null;state.room=null;show("loginView");
     }
   });
