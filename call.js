@@ -1,8 +1,8 @@
 // Private, opt-in WebRTC calls; the movie player is never used as a media source.
-export function createCinemaCall({getIdentity,notify,iceServers}){
+export function createCinemaCall({getIdentity,notify,iceServers,onCallOpen=()=>{}}){
   const $=id=>document.getElementById(id);
   const el={panel:$("callPanel"),body:$("callBody"),open:$("callOpen"),status:$("callStatus"),
-    invite:$("callInvite"),incoming:$("callIncoming"),actions:$("callActions"),
+    invite:$("callInvite"),incoming:$("callIncoming"),actions:$("callActions"),chatVideo:$("chatVideoBtn"),chatVoice:$("chatVoiceBtn"),chatActive:$("chatActiveCallBtn"),watchLayout:$("watchLayout"),
     remote:$("callRemote"),audio:$("callRemoteAudio"),local:$("callLocal"),video:$("callVideo"),voice:$("callVoice"),
     accept:$("callAccept"),decline:$("callDecline"),end:$("callEnd"),mic:$("callMic"),
     camera:$("callCamera"),min:$("callMin"),move:$("callMove"),quality:$("callQuality"),
@@ -21,7 +21,9 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
   const supported=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices?.getUserMedia);
   const peerAvailable=()=>partnerPresent||lobbyPresent;
   function render(){
-    el.open.disabled=!supported();
+    el.open.disabled=!supported();el.open.hidden=!c;el.watchLayout.hidden=!c;
+    const canCall=ready&&peerAvailable()&&supported();
+    el.chatVideo.disabled=!canCall;el.chatVoice.disabled=!canCall;el.chatVideo.hidden=!!c;el.chatVoice.hidden=!!c;el.chatActive.hidden=!c;
     el.video.disabled=!ready||!peerAvailable()||!supported();
     el.voice.disabled=!ready||!peerAvailable()||!supported();
     el.open.title=supported()?(ready?"Video or voice call":"Connecting to the private room"):"Calls are unavailable in this browser";
@@ -117,7 +119,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
   function open(){el.panel.hidden=false;collapsed=false;render();if(!c)status(!ready?"Connecting to the private room…":!peerAvailable()?"Waiting for "+other()+" to join…":"Call "+other());}
   function setPhase(call,phase,message){if(c!==call)return;call.phase=phase;status(message);render();}
   function clearCall(){
-    const old=c;c=null;forget();clearInterval(qualityTimer);qualityTimer=null;
+    const old=c;c=null;el.panel.hidden=true;collapsed=false;forget();clearInterval(qualityTimer);qualityTimer=null;
     if(old){stopResume(old);clearTimeout(old.timeout);clearTimeout(old.disconnectTimer);clearTimeout(old.presenceTimer);
       old.pc?.close();old.stream?.getTracks().forEach(t=>t.stop());}
     el.local.srcObject=null;el.remote.srcObject=null;el.audio.srcObject=null;el.resume.hidden=true;
@@ -134,7 +136,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
   function end(message="Call ended",send=true){
     const old=c;
     if(send&&old&&ready)signal(old,"end").catch(()=>{});
-    clearCall();status(message);
+    clearCall();status(message);if(old)notify(message);
   }
   function arm(call,ms=45000){
     clearTimeout(call.timeout);
@@ -227,7 +229,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     if(c!==call)return;
     if(call.resumable&&call.recovering&&!["NotAllowedError","NotFoundError","NotReadableError","SecurityError"].includes(error?.name)){status("Reconnecting call…");recoveryWatchdog(call);return;}
     const message=error?.name==="NotAllowedError"?"Allow camera and microphone access, then try again.":error?.name==="NotFoundError"?"Camera or microphone not found. Try voice call.":error?.message||"Unable to connect call.";
-    end(message);notify(message);
+    end(message);
   }
   async function start(video){
     if(c||!ready||!peerAvailable())return;
@@ -252,7 +254,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
         if(c.phase==="ringing"&&p.id<c.id)clearCall();
         else {if(c.id!==p.id)signal({id:p.id},"busy").catch(()=>{});return;}
       }
-      c=newCall(p.id,p.video===true,"incoming");open();
+      c=newCall(p.id,p.video===true,"incoming");onCallOpen();open();
       status(other()+" is calling · "+(c.video?"Video":"Voice"));arm(c);return;
     }
     // Re-establish the original accepted call using a fresh negotiation generation.
@@ -329,6 +331,8 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     el.split.addEventListener("click",()=>setLayout("split"));
     el.floating.addEventListener("click",()=>setLayout("floating"));
     el.layoutToggle.addEventListener("click",()=>setLayout(layout==="split"?"floating":"split"));
+    const fromChat=video=>{onCallOpen();if(c)open();else start(video);};
+    el.chatVideo.addEventListener("click",()=>fromChat(true));el.chatVoice.addEventListener("click",()=>fromChat(false));el.chatActive.addEventListener("click",()=>{onCallOpen();open();});
     el.video.addEventListener("click",()=>start(true));
     el.voice.addEventListener("click",()=>start(false));
     el.accept.addEventListener("click",accept);
@@ -391,10 +395,10 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
         },90000);
         else if(partnerPresent&&active.pc?.connectionState==="connected")status("Connected");
       }
-      if(!was&&partnerPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();
+
       if(!c&&!el.panel.hidden&&was!==partnerPresent)status(partnerPresent?"Call "+other():"Waiting for "+other()+" to join…");render();
     },
-    setLobbyPresent(value){const was=lobbyPresent;lobbyPresent=!!value;if(!was&&lobbyPresent&&!c&&document.body.dataset.screen==="lobbyView"&&el.panel.hidden)open();if(!c&&!el.panel.hidden&&was!==lobbyPresent)status(!ready?"Connecting to the private room…":peerAvailable()?"Call "+other():"Waiting for "+other()+" to join…");render();},
+    setLobbyPresent(value){const was=lobbyPresent;lobbyPresent=!!value;if(!c&&!el.panel.hidden&&was!==lobbyPresent)status(!ready?"Connecting to the private room…":peerAvailable()?"Call "+other():"Waiting for "+other()+" to join…");render();},
     onMessage(payload,ch){queue=queue.then(()=>{if(channel===ch)return receive(payload);}).catch(console.warn);},
     detach(){if(c)end();else forget();channel=null;ready=false;partnerPresent=false;lobbyPresent=false;el.panel.hidden=true;collapsed=false;render();}
   };

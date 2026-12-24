@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261225-continuity">
-  <script type="module" src="./app.js?v=20261225-continuity"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261225-cat">
+  <script type="module" src="./app.js?v=20261225-cat"></script>
 </head>
 <body>
   <div id="loadingView" class="loading-view" role="status" aria-label="Opening your cinema">
@@ -97,17 +97,9 @@
     <div class="space-shell">
       <header class="space-header">
         <div><p class="space-brand">Cinema Choopistha</p><h1 id="lobbyTitle">Your space</h1><p id="lobbyHint" role="status" aria-live="polite">Connecting to your private space…</p></div>
-        <div class="space-people" aria-label="Online status">
-          <div id="lobbyKittu" class="space-person"><span class="space-avatar avatar-kittu">K</span><div><strong>Kittu</strong><small id="lobbyKittuStatus">Offline</small></div></div>
-          <div id="lobbySubbu" class="space-person"><span class="space-avatar avatar-subbu">S</span><div><strong>Subbu</strong><small id="lobbySubbuStatus">Offline</small></div></div>
-        </div>
       </header>
       <div class="space-layout">
-        <section class="space-conversation" aria-label="Conversation">
-          <div class="space-section-heading"><div><h2 id="spacePartnerName">Your partner</h2><p id="spacePartnerStatus" class="space-online-status">Offline</p></div><button id="spaceCallBtn" class="space-button" type="button">Video / voice</button></div>
-          <div id="lobbyCallDock" class="lobby-call-dock"></div>
-          <div id="spaceChatDock" class="space-chat-dock"></div>
-        </section>
+        <div id="lobbyCallDock" class="lobby-call-dock floating-space-call"></div>
         <section id="lobbyRecommendSection" class="space-library" aria-label="Movies">
           <div class="space-section-heading"><div><h2>Movies</h2><p>Watch solo or invite your partner.</p></div><button id="spaceRefreshBtn" class="quiet-button" type="button">Refresh</button></div>
           <div id="spaceInvitation" class="space-invitation" role="status" hidden><div><strong id="spaceInviteTitle"></strong><p id="spaceInviteHint"></p></div><div class="space-invite-actions"><button id="spaceInviteAccept" class="space-button" type="button">Watch together</button><button id="spaceInviteDecline" class="quiet-button" type="button">Decline</button><button id="spaceInviteCancel" class="quiet-button" type="button">Cancel</button></div></div>
@@ -120,7 +112,7 @@
 
   <main id="homeView" class="home-view" hidden>
     <div class="solo-top"><button id="soloBackBtn" class="back-button" type="button">← Your space</button><span class="solo-flag">Solo screening</span></div>
-    <div id="homeCallDock" class="lobby-call-dock"></div>
+    <div id="homeCallDock" class="lobby-call-dock floating-space-call"></div>
     <section class="feature" aria-label="Featured movie">
       <div class="feature-backdrop" id="featureBackdrop" aria-hidden="true"></div>
       <div class="feature-scrim" aria-hidden="true"></div>
@@ -159,7 +151,7 @@
     <div class="watch-shell">
       <div class="watch-top">
         <button type="button" id="backHomeBtn" class="back-button" aria-label="Leave screening"><span aria-hidden="true">←</span> Leave screening</button>
-        <div id="watchLayout" class="watch-layout" role="group" aria-label="Call layout">
+        <div id="watchLayout" class="watch-layout" hidden role="group" aria-label="Call layout">
           <button type="button" id="splitLayoutBtn" aria-pressed="true" title="Movie beside the call"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m0-8h6"/></svg><span>Split</span></button>
           <button type="button" id="floatingLayoutBtn" aria-pressed="false" title="Floating mini call"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="13" y="7" width="5" height="5" rx="1"/></svg><span>Floating</span></button>
         </div>
@@ -274,11 +266,21 @@
         <div class="up-next-grid" id="watchMovieGrid"></div>
       </div>
     </div>
-    <div id="watchChatDock"><div id="chatWidget" class="chat-widget">
+  </main>
+
+  <div id="chatRoot"><div id="chatWidget" class="chat-widget" hidden>
       <aside id="chatPanel" class="chat-panel" aria-label="Private chat" hidden>
         <div class="chat-head">
-          <div><h2>Chat</h2><span>Kittu &amp; Subbu</span></div>
-          <button id="chatCloseBtn" class="chat-close" type="button" aria-label="Collapse chat">×</button>
+          <div class="chat-person">
+            <div id="chatPartnerAvatar" class="chat-partner-avatar" aria-hidden="true">S</div>
+            <div><h2 id="spacePartnerName">Your partner</h2><span id="spacePartnerStatus" class="space-online-status">Offline</span></div>
+          </div>
+          <div class="chat-header-actions">
+            <button id="chatVoiceBtn" class="chat-icon-button" type="button" aria-label="Voice call" title="Voice call" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 3.7 9 7.5 7.3 9.3c1.6 3.4 3.9 5.7 7.3 7.3l1.8-1.8 3.9 2.4c.5.3.6.9.4 1.4-.7 1.5-2.3 2.3-4 2.1C9.5 19.6 4.4 14.5 3.3 7.3c-.2-1.7.6-3.3 2.1-4 .5-.2 1.1-.1 1.2.4Z"/></svg></button>
+            <button id="chatVideoBtn" class="chat-icon-button" type="button" aria-label="Video call" title="Video call" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></button>
+            <button id="chatActiveCallBtn" class="chat-icon-button chat-return-call" type="button" aria-label="Return to active call" title="Return to active call" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></button>
+            <button id="chatCloseBtn" class="chat-close" type="button" aria-label="Collapse chat" title="Collapse chat">×</button>
+          </div>
         </div>
         <div id="chatMessages" class="chat-messages" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions">
           <p class="chat-empty">Say hello ♡</p>
@@ -288,13 +290,20 @@
           <button id="chatSendBtn" type="submit" aria-label="Send message" title="Send">➤</button>
         </form>
       </aside>
-      <button id="chatToggleBtn" type="button" class="chat-fab" aria-controls="chatPanel" aria-expanded="false" aria-label="Open chat" title="Chat">
-        <svg class="chat-fab-icon" id="chatToggleIcon" viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.75-3.25A7.5 7.5 0 1 1 20 11.5Z"/></svg>
-        <span class="chat-fab-close" aria-hidden="true">×</span>
+      <button id="chatToggleBtn" type="button" class="chat-fab cat-chat-toggle" data-awake="false" aria-controls="chatPanel" aria-expanded="false" aria-label="Open chat" title="Chat">
+        <svg class="chat-cat" viewBox="0 0 78 76" width="78" height="76" aria-hidden="true">
+          <defs><linearGradient id="catFur" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3d6f7"/><stop offset="1" stop-color="#ad8cd8"/></linearGradient></defs>
+          <path d="M9 33 8 10Q8 5 13 7L30 19Q39 16 48 19L65 7Q70 5 70 11L69 33Q74 40 73 50Q72 65 57 69Q39 75 21 69Q6 65 5 50Q4 40 9 33Z" fill="url(#catFur)" stroke="#21172f" stroke-width="2.5"/>
+          <path d="m14 13 13 10-12 7Z M64 13 51 23 63 30Z" fill="#e39eb8" opacity=".9"/>
+          <path d="M26 67Q39 73 52 67" fill="none" stroke="#f5e1fa" stroke-width="2" opacity=".8"/>
+          <ellipse cx="19" cy="52" rx="7" ry="4" fill="#d789a9" opacity=".65"/><ellipse cx="59" cy="52" rx="7" ry="4" fill="#d789a9" opacity=".65"/>
+          <g class="cat-awake-eyes"><ellipse cx="26" cy="42" rx="5.2" ry="6.7" fill="#30203d"/><ellipse cx="52" cy="42" rx="5.2" ry="6.7" fill="#30203d"/><circle cx="27.4" cy="39.8" r="1.8" fill="#fff"/><circle cx="53.4" cy="39.8" r="1.8" fill="#fff"/><path d="M35 55q4 4 8 0" fill="none" stroke="#554264" stroke-width="1.7" stroke-linecap="round"/><circle cx="67" cy="63" r="6.5" fill="#7de2a4" stroke="#191321" stroke-width="2"/></g>
+          <g class="cat-sleep-eyes" stroke="#473452" stroke-width="2.6" stroke-linecap="round" fill="none"><path d="M20 44q6 5 12 0M46 44q6 5 12 0"/><path d="M35 56q4 2 8 0" stroke-width="1.8"/><path d="m51 12 7-1-6 8 8-1m1-11 9-1-7 10 10-1" stroke="#f8ecff" stroke-width="2.1"/></g>
+          <path d="M36 50q3-2 6 0l-3 3Z" fill="#68425e"/><path d="M9 49l-6-2m6 7-6 1m66-6 6-2m-6 7 6 1" stroke="#91739c" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
         <span id="chatUnread" class="chat-unread" hidden>0</span>
       </button>
     </div></div>
-  </main>
 
   <audio id="callRemoteAudio" autoplay aria-hidden="true"></audio>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

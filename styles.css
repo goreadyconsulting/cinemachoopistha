@@ -664,3 +664,57 @@ body[data-space-online="true"][data-screen="watchView"] .watch-layout{display:fl
 
 body[data-space-online="true"][data-screen="homeView"] #homeCallDock .call-open:not([hidden]),body[data-space-online="true"][data-screen="homeView"] #homeCallDock .call-panel:not([hidden]){display:block!important}
 #callRemoteAudio{display:none}
+
+/* Conversation is always a compact, optional overlay, not a column in the library. */
+.private-space .space-layout{display:block}
+.private-space .space-header{display:block;margin-bottom:20px;padding-top:20px}
+.private-space .space-library{width:100%;max-width:none}
+.private-space .space-library .space-section-heading{padding:18px 20px}
+.private-space .space-movie-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px;padding:18px}
+.private-space .space-movie-card{max-width:270px}
+.private-space .space-cover{aspect-ratio:2/3}
+#chatWidget{position:fixed;inset:auto max(16px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) auto;z-index:1100;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+#chatWidget > *{pointer-events:auto}
+#chatWidget[hidden],#chatPanel[hidden],.chat-header-actions [hidden]{display:none!important}
+body[data-screen="homeView"] #chatWidget:not([hidden]),body[data-screen="lobbyView"] #chatWidget:not([hidden]),body[data-screen="watchView"] #chatWidget:not([hidden]){display:flex!important}
+#chatWidget .chat-panel{width:min(382px,calc(100vw - 28px));height:min(475px,calc(100dvh - 116px));min-height:180px;margin:0;border-radius:18px;background:#191720;border:1px solid #caafe733;box-shadow:0 20px 55px #0009}
+#chatWidget .chat-head{gap:8px;padding:12px;border-bottom:1px solid #ffffff12;min-height:60px}
+.chat-person{display:flex;align-items:center;gap:9px;min-width:0}
+.chat-person h2{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-partner-avatar{flex:none;width:37px;height:37px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#8975b9,#435278);font-size:15px;font-weight:750;color:#fff}
+.chat-partner-avatar.chat-avatar-kittu{background:linear-gradient(145deg,#bd4967,#5b3457)}
+#chatWidget .space-online-status.online{color:#8fdaaa}
+.chat-header-actions{display:flex;align-items:center;gap:3px;flex-shrink:0}
+.chat-icon-button{background:transparent;border:1px solid transparent;border-radius:8px;color:#dcc8f0;width:36px;height:36px;display:grid;place-items:center;cursor:pointer}
+.chat-icon-button:hover:not(:disabled){background:#ffffff13;border-color:#ffffff17}
+.chat-icon-button:disabled{opacity:.35;cursor:not-allowed}
+.chat-return-call{color:#91dfa9;background:#244331}
+#chatWidget .chat-close{min-width:30px;width:32px;height:36px;font-size:23px}
+#chatWidget .chat-fab.cat-chat-toggle{width:76px;height:74px;border:0;background:transparent;border-radius:17px;box-shadow:none;display:grid;place-items:center;filter:drop-shadow(0 6px 8px #0008);padding:0;transform-origin:bottom center;cursor:pointer}
+#chatWidget .chat-fab.cat-chat-toggle:hover{transform:translateY(-3px);background:transparent;box-shadow:none}
+.cat-chat-toggle:focus-visible{outline:2px solid #e5c8ff;outline-offset:3px}
+.chat-cat{width:100%;height:100%;overflow:visible}
+.cat-chat-toggle[data-awake="false"] .cat-awake-eyes,.cat-chat-toggle[data-awake="true"] .cat-sleep-eyes{display:none}
+.cat-chat-toggle[data-awake="false"] .chat-cat{filter:saturate(.65)}
+#chatWidget .chat-unread{right:1px;top:2px;z-index:1;background:#d95176;border:2px solid #201726}
+#chatWidget .chat-unread[hidden]{display:none!important}
+.floating-space-call{position:fixed;inset:auto auto calc(20px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));width:min(420px,calc(100vw - 100px));max-width:none;margin:0;padding:0;z-index:1090;display:block;pointer-events:none}
+.floating-space-call .call-dock{display:contents}
+.floating-space-call .call-panel{width:100%;max-height:min(540px,calc(100dvh - 95px));overflow:auto;margin:0;pointer-events:auto}
+.floating-space-call .call-open{display:none!important}
+.floating-space-call #callMove,.floating-space-call #callLayoutToggle{display:none!important}
+.floating-space-call .call-panel.call-idle .call-stage{display:none}
+.floating-space-call .call-panel.call-minimized{max-width:320px}
+@media(max-width:700px){
+ .private-space .space-header{padding-top:44px}
+ .private-space .space-movie-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}
+ .private-space .space-movie-card{max-width:none}
+ #chatWidget{right:max(10px,env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));gap:5px}
+ #chatWidget .chat-fab.cat-chat-toggle{width:64px;height:63px}
+ #chatWidget .chat-panel{width:min(380px,calc(100vw - 20px));height:min(480px,calc(100dvh - 98px))}
+ .floating-space-call{width:min(380px,calc(100vw - 20px));left:10px;bottom:calc(82px + env(safe-area-inset-bottom))}
+}
+@media(max-height:480px) and (orientation:landscape){#chatWidget .chat-panel{height:calc(100dvh - 84px);min-height:130px}#chatWidget .chat-fab.cat-chat-toggle{width:54px;height:53px}.floating-space-call{max-height:calc(100dvh - 52px);bottom:8px;width:min(370px,calc(100vw - 80px))}}
+@media(prefers-reduced-motion:reduce){#chatWidget .chat-fab.cat-chat-toggle{transition:none}}
+
+#watchLayout[hidden]{display:none!important}

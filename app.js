@@ -1,6 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
-import { createCinemaCall } from "./call.js?v=20261225-continuity";
+import { createCinemaCall } from "./call.js?v=20261225-cat";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -29,7 +29,7 @@ const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null
   mode:null,lobby:null,lobbyRenderKey:"",lobbyEntering:false,lobbyPolling:false,
   soloLastSaved:0, lobbyLeaving:false, lobbyMismatchSince:0, chatRoomId:null, chatReady:false, chatGeneration:0, partnerOnline:null, inviteKey:null };
 let toastTimer=null;
-const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona,userId:state.user?.id}),notify:inform,iceServers:CALL_ICE_SERVERS});
+const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona,userId:state.user?.id}),notify:inform,onCallOpen:()=>setChatOpen(false),iceServers:CALL_ICE_SERVERS});
 
 function inform(message){
   $("toast").textContent=message;
@@ -47,10 +47,10 @@ function show(view){
   document.body.dataset.spaceOnline=String(!!state.lobby?.joined);
   if(view==="watchView"||view==="lobbyView"||view==="homeView"){
     cinemaCall.moveTo(view==="watchView"?$("watchCallDock"):view==="lobbyView"?$("lobbyCallDock"):$("homeCallDock"));
-    const host=view==="lobbyView"?$("spaceChatDock"):$("watchChatDock");
-    if($("chatWidget").parentElement!==host)host.appendChild($("chatWidget"));
-    setChatOpen(view==="lobbyView");
-  }
+    $("chatWidget").hidden=false;
+    updateChatPresence(!!state.partnerOnline);
+  }else{$("chatWidget").hidden=true;setChatOpen(false);}
+  syncChatHost();
   if(view==="watchView")resetPlayerControls();
   else clearPlayerControlsTimer();
   if(state.persona){
@@ -575,15 +575,12 @@ function findLobbyMovie(path){
 function renderLobby(){
   const lobby=state.lobby;if(!lobby)return;
   const partner=state.persona==="Kittu"?"Subbu":"Kittu";
-  const online=!!(state.persona==="Kittu"?lobby.subbu_online:lobby.kittu_online);
-  const together=!!lobby.kittu_online&&!!lobby.subbu_online;
+  const heartbeatOnline=!!(state.persona==="Kittu"?lobby.subbu_online:lobby.kittu_online);
+  const online=state.presenceKnown?!!state.presenceOnline:heartbeatOnline;
+  const together=!!lobby.joined&&online;
   document.body.dataset.spaceOnline=String(!!lobby.joined);cinemaCall.setLobbyPresent(together);
-  $("lobbyKittu").classList.toggle("present",!!lobby.kittu_online);
-  $("lobbySubbu").classList.toggle("present",!!lobby.subbu_online);
-  $("lobbyKittuStatus").textContent=lobby.kittu_online?"Online":"Offline";
-  $("lobbySubbuStatus").textContent=lobby.subbu_online?"Online":"Offline";
   $("lobbyTitle").textContent="Hi, "+state.persona;$("lobbyHint").textContent=online?partner+" is online.":"Your private space is ready.";
-  $("spacePartnerName").textContent=partner;$("spacePartnerStatus").textContent=online?"Online":"Offline";$("spacePartnerStatus").classList.toggle("online",online);
+  updateChatPresence(online);
   if(online&&state.partnerOnline!==true)inform(partner+" is online");state.partnerOnline=online;
   const own=state.persona==="Kittu"?lobby.kittu_pick:lobby.subbu_pick;
   const theirs=state.persona==="Kittu"?lobby.subbu_pick:lobby.kittu_pick;
@@ -907,7 +904,7 @@ async function connectLobbyCall(){
         if(state.callChannel!==channel)return;
         const partner=state.persona==="Kittu"?"Subbu":"Kittu";
         const present=Object.values(channel.presenceState()||{}).flat().some(p=>p.persona===partner);
-        cinemaCall.setPartnerPresent(present);
+        state.presenceKnown=true;state.presenceOnline=present;cinemaCall.setPartnerPresent(present);renderLobby();
       });
     channel.subscribe(async(status,error)=>{
       if(state.callChannel!==channel)return;
@@ -915,7 +912,7 @@ async function connectLobbyCall(){
         cinemaCall.setReady(true);
         try{await channel.track({id:state.user.id,persona:state.persona});}catch(err){console.warn("Call presence:",err);}
       }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-        cinemaCall.setReady(false);
+        state.presenceKnown=false;cinemaCall.setReady(false);renderLobby();
         if(status==="CLOSED"){
           state.callChannel=null;
           db.removeChannel(channel).catch(console.warn);
@@ -927,7 +924,7 @@ async function connectLobbyCall(){
 }
 async function disconnectLobbyCall(){
   ++state.callGeneration;state.callConnecting=false;
-  const channel=state.callChannel;state.callChannel=null;
+  const channel=state.callChannel;state.callChannel=null;state.presenceKnown=false;state.presenceOnline=false;
   cinemaCall.detach();
   if(channel){try{await db.removeChannel(channel);}catch(err){console.warn("Call channel:",err);}}
 }
@@ -966,11 +963,19 @@ async function subscribeCinema(id){
 }
 
 // One chat per persistent room. History and incoming messages use the same RLS-protected table.
+function updateChatPresence(online){
+  const partner=state.persona==="Kittu"?"Subbu":state.persona==="Subbu"?"Kittu":"Your partner";
+  $("spacePartnerName").textContent=partner;$("spacePartnerStatus").textContent=online?"Online":"Offline";$("spacePartnerStatus").classList.toggle("online",online);
+  $("chatPartnerAvatar").textContent=partner.charAt(0);$("chatPartnerAvatar").classList.toggle("chat-avatar-kittu",partner==="Kittu");
+  $("chatToggleBtn").dataset.awake=String(online);$("chatToggleBtn").title=partner+(online?" is online":" is offline");
+  $("chatToggleBtn").setAttribute("aria-label",(state.chatOpen?"Collapse chat with ":"Open chat with ")+partner+(online?", online":", offline"));
+}
+function syncChatHost(){const host=document.fullscreenElement===$("theatre")?$("theatre"):$("chatRoot");if($("chatWidget").parentElement!==host)host.appendChild($("chatWidget"));}
 function setChatOpen(open){
   state.chatOpen=!!open;
   $("chatPanel").hidden=!state.chatOpen;
   $("chatToggleBtn").setAttribute("aria-expanded",String(state.chatOpen));
-  $("chatToggleBtn").setAttribute("aria-label",state.chatOpen?"Collapse chat":"Open chat");
+  updateChatPresence(!!state.partnerOnline);
   if(state.chatOpen){
     state.chatUnread=0;
     updateUnread();
@@ -1134,7 +1139,7 @@ function bindEvents(){
   $("togetherModeBtn").addEventListener("click",()=>enterLobby().catch(err=>inform(err.message)));
   $("callModeBtn").addEventListener("click",()=>enterLobby({openCall:true}).catch(err=>inform(err.message)));
   $("soloBackBtn").addEventListener("click",()=>returnToChoices().catch(err=>inform(err.message)));
-  $("spaceCallBtn").addEventListener("click",()=>cinemaCall.open());
+  document.addEventListener("fullscreenchange",syncChatHost);
   $("spaceRefreshBtn").addEventListener("click",async()=>{await refreshMovies();renderLobby();});
   $("spaceMovieSearch").addEventListener("input",renderLobby);
   const inviteAction=action=>{const l=state.lobby;if(!l)return;const own=state.persona==="Kittu"?l.kittu_pick:l.subbu_pick;const other=state.persona==="Kittu"?l.subbu_pick:l.kittu_pick;chooseLobbyMovie(action,action==="cancel"?own:other);};
