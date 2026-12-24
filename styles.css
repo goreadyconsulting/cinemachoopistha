@@ -661,3 +661,6 @@ body[data-space-online="true"][data-screen="watchView"] .theatre[data-call-layou
 body[data-space-online="true"][data-screen="watchView"] .watch-layout{display:flex!important}
 @media(max-width:850px){.space-layout{grid-template-columns:minmax(0,1fr)}.space-header{align-items:start;flex-direction:column;gap:14px;margin-bottom:18px}.space-chat-dock .chat-widget .chat-panel{height:clamp(280px,43vh,430px)}}
 @media(max-width:480px){.space-shell{padding:15px 10px 30px}.space-header{padding:48px 5px 0}.space-section-heading{padding:13px 12px}.space-people{width:100%}.space-person{flex:1}.space-movie-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:12px}.space-search{padding:12px 12px 0}.space-invitation{align-items:start;flex-direction:column;margin:10px 12px 0}.space-conversation,.space-library{border-radius:15px}}
+
+body[data-space-online="true"][data-screen="homeView"] #homeCallDock .call-open:not([hidden]),body[data-space-online="true"][data-screen="homeView"] #homeCallDock .call-panel:not([hidden]){display:block!important}
+#callRemoteAudio{display:none}

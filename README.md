@@ -150,3 +150,5 @@ A refreshed tab can resume an already accepted call for up to three minutes usin
 
 ## Private space
 After PIN verification, the private space opens directly. Presence is based on the recent verified heartbeat (offline after 45 seconds); online and invite notices are in-app. The existing shared cinema chat is available from the space and the screening, protected by the verified seat. A movie invitation requires the partner to accept; no recommendations or voting are required. Ending a screening retains the ongoing call and conversation. Solo playback keeps the private space membership where available.
+
+Call media audio now remains mounted outside the movable call panel. Refresh and network interruptions trigger a bounded renegotiation/rejoin window (up to five minutes); intentional hangup still clears the recovery record. Movie posters prioritize uploaded sidecars and specific curated titles/years, then redirect-aware film metadata; failed lookups retry, and the visible library checks for new uploads every 45 seconds.

@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261225-space">
-  <script type="module" src="./app.js?v=20261225-space"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261225-continuity">
+  <script type="module" src="./app.js?v=20261225-continuity"></script>
 </head>
 <body>
   <div id="loadingView" class="loading-view" role="status" aria-label="Opening your cinema">
@@ -120,6 +120,7 @@
 
   <main id="homeView" class="home-view" hidden>
     <div class="solo-top"><button id="soloBackBtn" class="back-button" type="button">← Your space</button><span class="solo-flag">Solo screening</span></div>
+    <div id="homeCallDock" class="lobby-call-dock"></div>
     <section class="feature" aria-label="Featured movie">
       <div class="feature-backdrop" id="featureBackdrop" aria-hidden="true"></div>
       <div class="feature-scrim" aria-hidden="true"></div>
@@ -240,7 +241,7 @@
               <div class="call-stage">
                 <div class="call-tile call-tile-remote" id="callRemoteTile">
                   <div class="call-avatar" id="callRemoteAvatar" aria-hidden="true">S</div>
-                  <video id="callRemote" autoplay playsinline aria-label="Partner camera"></video>
+                  <video id="callRemote" autoplay muted playsinline aria-label="Partner camera"></video>
                   <div class="call-tile-label"><span id="callRemoteName">Partner</span><span id="callRemoteState">Camera off</span></div>
                 </div>
                 <div class="call-tile call-tile-local" id="callLocalTile">
@@ -295,6 +296,7 @@
     </div></div>
   </main>
 
+  <audio id="callRemoteAudio" autoplay aria-hidden="true"></audio>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

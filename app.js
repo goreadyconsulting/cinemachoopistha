@@ -1,6 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, CALL_ICE_SERVERS } from "./config.js";
-import { createCinemaCall } from "./call.js?v=20261225-space";
+import { createCinemaCall } from "./call.js?v=20261225-continuity";
 
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const BUCKET="cinema-library";
@@ -9,12 +9,14 @@ const BUCKET="cinema-library";
 const CURATED_POSTERS={
   antesundaraniki:"https://assets.gadgets360cdn.com/pricee/assets/product/202203/Ante-Sundharaniki-Poster_1648055227.jpg",
   walle:"https://filmartgallery.com/cdn/shop/files/WALL-E-Vintage-Movie-Poster-Original_af15a6df.jpg?v=1741753990",
-  dc:"https://fr.web.img5.acsta.net/img/b1/6a/b16a65e4c8f1f36aaa2ab321fdae9f5e.jpg"
+  dc:"https://fr.web.img5.acsta.net/img/b1/6a/b16a65e4c8f1f36aaa2ab321fdae9f5e.jpg",
+  sakhi2000:"https://m.media-amazon.com/images/M/MV5BN2Q3MmM1MWYtMWRmOC00ZWFkLWE5ZWUtNGRmNjFhYzBmY2M5XkEyXkFqcGc%40._V1_.jpg"
 };
 const WIKIPEDIA_PAGES={
   antesundaraniki:"Ante Sundaraniki",
   walle:"WALL-E",
-  dc:"DC (film)"
+  dc:"DC (film)",
+  sakhi2000:"Alaipayuthey"
 };
 const posterLookupCache=new Map();
 const FALLBACK_POSTER="./cinema-night.svg";
@@ -43,9 +45,9 @@ function show(view){
   if(view!=="watchView")$("theatre").classList.remove("theatre-expanded");
   document.body.dataset.mode=state.mode||"";
   document.body.dataset.spaceOnline=String(!!state.lobby?.joined);
-  if(view==="watchView"||view==="lobbyView"){
-    cinemaCall.moveTo(view==="watchView"?$("watchCallDock"):$("lobbyCallDock"));
-    const host=view==="watchView"?$("watchChatDock"):$("spaceChatDock");
+  if(view==="watchView"||view==="lobbyView"||view==="homeView"){
+    cinemaCall.moveTo(view==="watchView"?$("watchCallDock"):view==="lobbyView"?$("lobbyCallDock"):$("homeCallDock"));
+    const host=view==="lobbyView"?$("spaceChatDock"):$("watchChatDock");
     if($("chatWidget").parentElement!==host)host.appendChild($("chatWidget"));
     setChatOpen(view==="lobbyView");
   }
@@ -155,9 +157,9 @@ function posterKey(movie){
   return (movie?.title||"").replace(/\((?:19|20)\d{2}\)/g,"")
     .toLowerCase().replace(/[^a-z0-9]/g,"");
 }
-function coverUrl(movie){
-  return movie?.posterUrl||CURATED_POSTERS[posterKey(movie)]||FALLBACK_POSTER;
-}
+function posterYearKey(movie){const year=movie?.title?.match(/\((19\d{2}|20\d{2})\)/)?.[1]||"";return posterKey(movie)+year;}
+function curatedPoster(movie){return CURATED_POSTERS[posterYearKey(movie)]||CURATED_POSTERS[posterKey(movie)];}
+function coverUrl(movie){return movie?.posterUrl||curatedPoster(movie)||FALLBACK_POSTER;}
 function wikipediaPosterUrl(url){
   try {
     const parsed=new URL(url);
@@ -170,58 +172,48 @@ function wikipediaPosterUrl(url){
   return null;
 }
 async function findWikipediaPoster(movie){
-  const key=posterKey(movie);
-  if(!key || key.length<3 && key!=="dc")return null;
-  const page=WIKIPEDIA_PAGES[key];
-  let request;
-  const params=new URLSearchParams({
-    action:"query",format:"json",origin:"*",
-    prop:"pageimages",piprop:"thumbnail",
-    pithumbsize:"640",pilicense:"any"
-  });
-  if(page){
-    params.set("titles",page);
-    request="https://en.wikipedia.org/w/api.php?"+params;
-  }else{
-    const name=movie.title.replace(/\((?:19|20)\d{2}\)/g,"").trim();
-    const year=movie.title.match(/\b(19\d{2}|20\d{2})\b/)?.[1]||"";
-    // Give search enough context to distinguish films from songs/TV entries.
-    params.set("generator","search");
-    params.set("gsrsearch",name+" "+year+" film");
-    params.set("gsrlimit","8");
-    request="https://en.wikipedia.org/w/api.php?"+params;
+  const key=posterKey(movie);if(!key)return null;
+  const explicit=WIKIPEDIA_PAGES[posterYearKey(movie)]||WIKIPEDIA_PAGES[key];
+  const name=movie.title.replace(/\((?:19|20)\d{2}\)/g,"").trim(),year=movie.title.match(/\((19\d{2}|20\d{2})\)/)?.[1]||"";
+  const norm=s=>String(s||"").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g,"");
+  const wanted=norm(explicit||name),base=norm(name);
+  async function query(extra){
+    const params=new URLSearchParams({action:"query",format:"json",origin:"*",redirects:"1",prop:"pageimages|extracts",piprop:"thumbnail",pithumbsize:"640",pilicense:"any",exintro:"1",explaintext:"1",exchars:"500",exlimit:"10",...extra});
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+    try{
+      const response=await fetch("https://en.wikipedia.org/w/api.php?"+params,{mode:"cors",credentials:"omit",signal:controller.signal});
+      if(!response.ok)throw Error("Poster lookup failed");
+      const result=await response.json();return Object.values(result?.query?.pages||{}).filter(p=>wikipediaPosterUrl(p.thumbnail?.source));
+    }finally{clearTimeout(timer);}
   }
-  const response=await fetch(request,{mode:"cors",credentials:"omit"});
-  if(!response.ok)throw Error("Poster lookup failed");
-  const result=await response.json();
-  const pages=Object.values(result?.query?.pages||{}).filter(p=>p.thumbnail?.source);
-  if(page)return wikipediaPosterUrl(pages.find(p=>p.title.toLowerCase()===page.toLowerCase())?.thumbnail?.source||
-    pages[0]?.thumbnail?.source);
-  const norm=(s)=>s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g,"");
-  const wanted=norm(movie.title.replace(/\((?:19|20)\d{2}\)/g,""));
-  const year=movie.title.match(/\b(19\d{2}|20\d{2})\b/)?.[1]||"";
-  if(wanted.length<4)return null;
-  const candidates=pages.filter(p=>{
-    const title=norm(p.title);
-    if(!title.startsWith(wanted))return false;
-    const statedYear=p.title.match(/\b(19\d{2}|20\d{2})\b/)?.[1];
-    if(year && statedYear && year!==statedYear)return false;
-    return /film|movie|\b(?:19|20)\d{2}\b/i.test(p.title);
-  });
-  candidates.sort((a,b)=>{
-    const ay=year && a.title.includes(year)?1:0;
-    const by=year && b.title.includes(year)?1:0;
-    return by-ay;
-  });
-  return wikipediaPosterUrl(candidates[0]?.thumbnail?.source);
+  // Redirect-aware exact titles first, then film-aware search; don't pick unrelated thumbnails.
+  const score=p=>{
+    const title=norm(p.title.replace(/\s*\([^)]*\)\s*$/,"")),intro=String(p.extract||""),introLower=intro.toLowerCase();
+    const matched=title===wanted||title===base||((wanted.length>=4)&&introLower.includes(name.toLowerCase())&&/dubbed|titled|known as|also called/.test(introLower));
+    const film=/\b(film|movie|motion picture)\b/i.test(p.title+" "+intro);
+    if(!matched||!film)return -1;
+    const stated=p.title.match(/\b(19\d{2}|20\d{2})\b/)?.[1]||intro.match(/\b(19\d{2}|20\d{2})\b\s+(?:[\w-]+\s+){0,5}film\b/i)?.[1];
+    if(year&&stated&&year!==stated)return -1;
+    if(year&&!stated&&!intro.includes(year))return -1;
+    return (title===wanted?8:title===base?6:3)+(year&&stated===year?6:0)+(p.thumbnail?.width>=240?1:0);
+  };
+  const choose=pages=>pages.map(p=>({p,score:score(p)})).filter(x=>x.score>=0).sort((a,b)=>b.score-a.score)[0]?.p?.thumbnail?.source;
+  const exact=explicit?[explicit]:[...(year?[name+" ("+year+" film)"]:[]),name+" (film)",name];
+  try{const pages=await query({titles:exact.join("|")});const url=choose(pages);if(url)return wikipediaPosterUrl(url);}catch(_){}
+  try{const pages=await query({generator:"search",gsrsearch:(explicit||name)+" "+year+" film",gsrlimit:"8"});return wikipediaPosterUrl(choose(pages));}catch(_){return null;}
 }
 function lookupPoster(movie){
   if(movie?.localPosterUrl)return Promise.resolve(movie.localPosterUrl);
-  const key=(movie?.title||"").toLowerCase();
-  if(!posterLookupCache.has(key)){
-    posterLookupCache.set(key,findWikipediaPoster(movie).catch(()=>null));
-  }
-  return posterLookupCache.get(key);
+  const key=(movie?.title||"").toLowerCase(),storageKey="cinema-poster-v3:"+key;
+  try{const result=JSON.parse(localStorage.getItem(storageKey)||"null");if(result?.url&&Date.now()-result.at<7*86400000&&wikipediaPosterUrl(result.url))return Promise.resolve(result.url);}catch(_){}
+  const prior=posterLookupCache.get(key);
+  if(prior&&Date.now()<prior.until)return prior.promise;
+  const entry={until:Date.now()+120000,promise:null};
+  entry.promise=findWikipediaPoster(movie).catch(()=>null).then(url=>{
+    if(url){entry.until=Date.now()+7*86400000;try{localStorage.setItem(storageKey,JSON.stringify({url,at:Date.now()}));}catch(_){}}
+    return url;
+  });
+  posterLookupCache.set(key,entry);return entry.promise;
 }
 function setPoster(img,movie){
   // Local artwork in the private Supabase bucket always takes precedence.
@@ -258,17 +250,17 @@ function makeMovieImage(movie){
 function refreshResolvedPosters(){
   for(const img of document.querySelectorAll("[data-poster-path]")){
     const movie=state.movies.find(m=>m.path===img.dataset.posterPath);
-    if(movie)setPoster(img,movie);
+    if(movie&&img.getAttribute("src")!==coverUrl(movie))setPoster(img,movie);
   }
-  if(state.movies[0])setPoster($("featurePoster"),state.movies[0]);
+  if(state.movies[0]&&$("featurePoster").getAttribute("src")!==coverUrl(state.movies[0]))setPoster($("featurePoster"),state.movies[0]);
 }
 function loadAutomaticPosters(movies){
   for(const movie of movies){
-    if(movie.localPosterUrl || CURATED_POSTERS[posterKey(movie)])continue;
+    if(movie.localPosterUrl || movie.posterUrl || curatedPoster(movie))continue;
     lookupPoster(movie).then(url=>{
       if(!url || !state.movies.some(m=>m.path===movie.path))return;
-      movie.posterUrl=url;
-      refreshResolvedPosters();
+      const latest=state.movies.find(m=>m.path===movie.path);
+      if(latest&&!latest.localPosterUrl){latest.posterUrl=url;refreshResolvedPosters();}
     });
   }
 }
@@ -312,22 +304,30 @@ async function readMovies(){
   }));
   return movies;
 }
-async function refreshMovies(){
+let libraryRefreshBusy=false;
+async function refreshMovies({quiet=false}={}){
+  if(libraryRefreshBusy)return state.movies;
+  libraryRefreshBusy=true;
   try{
     const movies=await readMovies();
+    const unchanged=JSON.stringify(movies.map(m=>[m.path,m.size,!!m.localPosterUrl]))===JSON.stringify(state.movies.map(m=>[m.path,m.size,!!m.localPosterUrl]));
+    if(quiet&&unchanged){loadAutomaticPosters(state.movies);return state.movies;}
     state.movies=movies;
+    state.lobbyRenderKey="";
     renderHome(movies);
     renderWatchShelf(movies);
     loadAutomaticPosters(movies);
     if(state.room?.library_path)updatePlayingTitle();
+    if(state.lobby)renderLobby();
     return movies;
   }catch(err){
+    if(quiet){console.warn("Movie library:",err);return state.movies;}
     inform("Couldn't open the movie library. "+(err?.message||"Try refreshing."));
     $("movieGrid").replaceChildren();
     const p=document.createElement("p");p.className="empty-library";p.textContent="Movies couldn't load. Try Refresh.";
     $("movieGrid").append(p);
     return state.movies;
-  }
+  }finally{libraryRefreshBusy=false;}
 }
 function filmCard(movie){
   const card=document.createElement("button");
@@ -647,9 +647,9 @@ async function enterLobby({openCall=false,stayInSpace=false}={}){
     await refreshMovies();
     if(state.mode==="together"&&!stayInSpace)await receiveLobby(await callLobby("status"));else renderLobby();
   }catch(err){
-    inform(err?.message||"Unable to join the lobby.");
-    await leaveLobby(true);
-    showExperienceChooser();
+    // A temporary auth/storage/connection failure must never clear call recovery.
+    inform(err?.message||"Reconnecting to your space…");
+    $("lobbyHint").textContent="Reconnecting to your private space…";
   }finally{state.lobbyEntering=false;}
 }
 function spaceHint(event){state.callChannel?.send({type:"broadcast",event,payload:{}}).catch(()=>{});}
@@ -671,14 +671,16 @@ async function leaveLobby(silent=false){
   state.lobbyLeaving=false;
 }
 async function pollLobby(heartbeat=false){
-  if(!state.mode||state.lobbyPolling||state.joining||state.lobbyLeaving||
+  if(!state.mode||state.lobbyPolling||state.lobbyEntering||state.joining||state.lobbyLeaving||
     ($("watchView").hidden && $("lobbyView").hidden && $("homeView").hidden))return;
   state.lobbyPolling=true;
   try{
     // Every status request is now a server-side heartbeat for a verified lobby seat.
     const data=await callLobby("status");
     if(state.lobbyLeaving||!state.mode)return;
+    const wasJoined=!!state.lobby?.joined;
     if(!data?.joined)await receiveLobby(await callLobby("join"));else await receiveLobby(data);
+    if(!wasJoined&&state.lobby?.joined)refreshMovies({quiet:true}).catch(console.warn);
   }catch(err){
     console.warn("Movie lobby:",err?.message||err);
   }finally{state.lobbyPolling=false;}
@@ -1337,6 +1339,7 @@ function bindEvents(){
   setInterval(()=>{
     if(state.chatRoomId&&state.mode)loadNewChat(state.chatRoomId).catch(err=>console.warn("Chat reconnect:",err));
   },3000);
+  setInterval(()=>{if(state.lobby?.joined&&!$("lobbyView").hidden&&document.visibilityState==="visible")refreshMovies({quiet:true}).catch(console.warn);},45000);
   setInterval(async()=>{
     if(state.mode==="together"&&!$("watchView").hidden && state.room){
       try{
@@ -1358,6 +1361,7 @@ function bindEvents(){
   });
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="visible"&&state.mode){
+      if(!$("lobbyView").hidden)refreshMovies({quiet:true}).catch(console.warn);
       if(!$("watchView").hidden)keepWatching().catch(console.error);
       pollLobby(true).catch(console.error);
     }
@@ -1398,6 +1402,6 @@ async function boot(){
 boot().catch(err=>{
   console.warn("Cinema startup:",err);
   inform(err?.message||"Something went wrong.");
-  if(state.user)showExperienceChooser();
+  if(state.user)enterLobby().catch(console.warn);
   else show("loginView");
 });
