@@ -7,11 +7,13 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     accept:$("callAccept"),decline:$("callDecline"),end:$("callEnd"),mic:$("callMic"),
     camera:$("callCamera"),min:$("callMin"),move:$("callMove"),quality:$("callQuality"),
     volume:$("callVolume"),resume:$("callAudioResume")};
-  let channel=null,ready=false,c=null,collapsed=false,queue=Promise.resolve(),qualityTimer=null;
+  let channel=null,ready=false,partnerPresent=false,c=null,collapsed=false,queue=Promise.resolve(),qualityTimer=null;
   const other=()=>getIdentity().persona==="Kittu"?"Subbu":"Kittu";
   const supported=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices?.getUserMedia);
   function render(){
-    el.open.disabled=!ready||!supported();
+    el.open.disabled=!supported();
+    el.video.disabled=!ready||!partnerPresent||!supported();
+    el.voice.disabled=!ready||!partnerPresent||!supported();
     el.open.title=supported()?(ready?"Video or voice call":"Connecting to the private room"):"Calls are unavailable in this browser";
     el.invite.hidden=!!c;
     el.incoming.hidden=c?.phase!=="incoming";
@@ -33,7 +35,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     el.open.classList.toggle("active",!!c);
   }
   function status(s){el.status.textContent=s;}
-  function open(){el.panel.hidden=false;collapsed=false;render();}
+  function open(){el.panel.hidden=false;collapsed=false;render();if(!c)status(!ready?"Connecting to the private room…":!partnerPresent?"Waiting for "+other()+" to join…":"Call "+other());}
   function setPhase(call,phase,message){if(c!==call)return;call.phase=phase;status(message);render();}
   function clearCall(){
     const old=c;c=null;clearInterval(qualityTimer);qualityTimer=null;
@@ -143,7 +145,7 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
     end(message);notify(message);
   }
   async function start(video){
-    if(c||!ready)return;
+    if(c||!ready||!partnerPresent)return;
     const call=newCall(crypto.randomUUID(),video,"ringing");c=call;
     open();setPhase(call,"ringing","Calling "+other()+"…");arm(call);
     try{await signal(call,"invite",{video});}catch(e){fail(call,e);}
@@ -232,9 +234,20 @@ export function createCinemaCall({getIdentity,notify,iceServers}){
   }
   return {
     bind,
-    attach(ch){channel=ch;ready=false;render();},
-    setReady(value){ready=value;render();if(!value&&c)end("Call disconnected",false);},
+    open,
+    moveTo(host){
+      const dock=$("callDock");if(!host||dock.parentElement===host)return;
+      // Preserve the same media elements/peer connection; resume playback after reparenting.
+      if(typeof host.moveBefore==="function"&&dock.isConnected&&host.isConnected){
+        try{host.moveBefore(dock,null);}catch(_){host.appendChild(dock);}
+      }else host.appendChild(dock);
+      if(el.local.srcObject)el.local.play().catch(()=>{});
+      if(el.remote.srcObject)el.remote.play().then(()=>el.resume.hidden=true).catch(()=>el.resume.hidden=false);
+    },
+    attach(ch){channel=ch;ready=false;partnerPresent=false;render();},
+    setReady(value){ready=value;if(!value){partnerPresent=false;if(c)end("Call disconnected",false);}if(!c&&!el.panel.hidden)status(!ready?"Connecting to the private room…":!partnerPresent?"Waiting for "+other()+" to join…":"Call "+other());render();},
+    setPartnerPresent(value){const was=partnerPresent;partnerPresent=!!value;if(was&&!partnerPresent&&c)end(other()+" left the call room.",false);if(!c&&!el.panel.hidden&&was!==partnerPresent)status(partnerPresent?"Call "+other():"Waiting for "+other()+" to join…");render();},
     onMessage(payload,ch){queue=queue.then(()=>{if(channel===ch)return receive(payload);}).catch(console.warn);},
-    detach(){if(c)end();channel=null;ready=false;el.panel.hidden=true;collapsed=false;render();}
+    detach(){if(c)end();channel=null;ready=false;partnerPresent=false;el.panel.hidden=true;collapsed=false;render();}
   };
 }

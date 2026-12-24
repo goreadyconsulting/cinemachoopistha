@@ -85,10 +85,11 @@
         <button id="togetherModeBtn" type="button" class="mode-card together-choice">
           <span class="mode-icon mode-icon-heart" aria-hidden="true">♥</span>
           <strong>Wait for partner</strong>
-          <span>Meet in the lobby, choose a film together, and start when you both agree.</span>
+          <span>Call each other, choose a film together, and start when you both agree.</span>
           <small>Plan movie night <span aria-hidden="true">→</span></small>
         </button>
       </div>
+      <button id="callModeBtn" class="mode-call-shortcut" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg> Video or voice call</button>
     </div>
   </main>
 
@@ -113,6 +114,7 @@
             <small id="lobbySubbuStatus">Not here yet</small>
           </div>
         </div>
+        <div id="lobbyCallDock" class="lobby-call-dock"></div>
       </section>
       <section id="lobbyRecommendSection" class="lobby-recommend" hidden>
         <div class="lobby-heading">
@@ -189,6 +191,7 @@
           </div>
           <div id="loadingVideo" class="loading-video" hidden aria-live="polite"><span class="spinner"></span></div>
           <button id="localPlayBtn" type="button" class="tap-to-play" hidden><span aria-hidden="true">▶</span> Tap to play</button>
+          <div id="callDock" class="call-dock">
           <button id="callOpen" class="call-open" type="button" aria-label="Video or voice call" title="Connecting to the private room" disabled>
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg>
             <span>Call</span>
@@ -221,6 +224,7 @@
               </div>
             </div>
           </aside>
+          </div>
           <div class="playbar" id="playerControls" aria-label="Video playback controls">
           <div class="playbar-track">
             <span id="currentTime" class="sr-only">0:00</span>

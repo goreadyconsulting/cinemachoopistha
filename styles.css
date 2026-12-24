@@ -479,3 +479,18 @@ body:not([data-mode="together"]) .call-open,body:not([data-mode="together"]) .ca
 #callAudioResume{margin:6px}
 .call-minimized{width:clamp(145px,19vw,220px)}
 @media(max-width:700px){.call-open{right:7px;top:7px;padding:6px 9px}.call-panel{right:7px;top:43px;width:clamp(152px,43vw,210px);max-width:calc(100% - 14px)}.call-panel.call-left{left:7px}.call-panel button{padding:4px 6px;font-size:10px}.call-header{padding:5px}.call-heading{font-size:10px}.call-options,.call-actions{padding:5px;gap:4px}.call-volume{font-size:9px}.call-panel.call-active{max-height:calc(100% - 46px);overflow:auto}.call-stage{aspect-ratio:16/9}}
+
+/* Same call dock follows the pair into the theatre without reconnecting. */
+.call-dock{display:contents}
+.mode-call-shortcut{display:inline-flex;align-items:center;gap:9px;justify-content:center;margin:20px auto 0;padding:12px 20px;border:1px solid #ad91d977;border-radius:999px;color:#e7d6ff;background:#272032;font:600 14px Manrope,sans-serif;cursor:pointer}
+.mode-call-shortcut:hover{background:#3b2c51}
+.lobby-call-dock{display:flex;flex-direction:column;align-items:center;gap:12px;margin:20px auto 0;max-width:380px}
+.lobby-call-dock .call-open,.lobby-call-dock .call-panel{position:relative;inset:auto;z-index:1}
+.lobby-call-dock .call-open{padding:10px 18px;font-size:13px}
+.lobby-call-dock .call-panel{width:min(100%,340px);max-width:100%;max-height:none;text-align:left}
+.lobby-call-dock .call-stage video{position:absolute;display:block;object-fit:cover;inset:0;width:100%;height:100%;z-index:1}
+.lobby-call-dock .call-stage #callLocal{inset:auto 6px 6px auto;width:30%;height:auto;aspect-ratio:4/3;border:1px solid #e5d1ff70;border-radius:5px;transform:scaleX(-1);z-index:2;background:#19121f}
+.lobby-call-dock #callMove{display:none}
+.lobby-call-dock .call-panel button{font-size:12px;padding:7px 10px}
+.lobby-call-dock .call-panel.call-minimized{width:auto;min-width:180px}
+@media(max-width:700px){.lobby-call-dock{max-width:calc(100% - 16px)}.mode-call-shortcut{margin-top:12px}}

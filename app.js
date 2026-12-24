@@ -20,12 +20,12 @@ const posterLookupCache=new Map();
 const FALLBACK_POSTER="./cinema-night.svg";
 const $=(id)=>document.getElementById(id);
 const player=$("player");
-const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null,movies:[],status:null,
+const state={ user:null,persona:null,selectedPersona:null,room:null,channel:null,callChannel:null,callGeneration:0,callConnecting:false,movies:[],status:null,
   sourcePath:null,token:0,revision:-1,scrubbing:false,joining:false,heartbeat:false,
   pendingPlay:false,subtitleNames:[],chatOpen:false,chatUnread:0,chatLastId:0,
   chatSeenIds:new Set(),chatSending:false,chatLoading:false,skipBusy:false,
   mode:null,lobby:null,lobbyRenderKey:"",lobbyEntering:false,lobbyPolling:false,
-  soloLastSaved:0 };
+  soloLastSaved:0, lobbyLeaving:false };
 let toastTimer=null;
 const cinemaCall=createCinemaCall({getIdentity:()=>({persona:state.persona}),notify:inform,iceServers:CALL_ICE_SERVERS});
 
@@ -41,6 +41,9 @@ function show(view){
   $("topActions").hidden=view==="loginView"||view==="loadingView";
   document.body.dataset.screen=view;
   document.body.dataset.mode=state.mode||"";
+  if(state.mode==="together"&&(view==="watchView"||view==="lobbyView")){
+    cinemaCall.moveTo(view==="watchView"?$("playerShell"):$("lobbyCallDock"));
+  }
   if(view==="watchView")resetPlayerControls();
   else clearPlayerControlsTimer();
   if(state.persona){
@@ -485,6 +488,7 @@ async function switchProfile(){
 }
 
 function showExperienceChooser(){
+  disconnectLobbyCall().catch(console.warn);
   state.mode=null;
   state.lobby=null;
   state.lobbyRenderKey="";
@@ -647,8 +651,10 @@ function renderLobby(){
     :"Both recommendations are in. Choose the one you'd like to watch.";
 }
 async function receiveLobby(data){
-  if(state.mode!=="together")return;
+  if(state.mode!=="together"||state.lobbyLeaving)return;
   state.lobby=data;
+  if(data?.joined)connectLobbyCall().catch(err=>console.warn("Call:",err));
+  else await disconnectLobbyCall();
   renderLobby();
   if(data?.phase==="watching"&&data?.joined&&
      !$("lobbyView").hidden&&!state.joining){
@@ -660,7 +666,7 @@ async function receiveLobby(data){
     inform("Your partner left the screening. Waiting in the lobby.");
   }
 }
-async function enterLobby(){
+async function enterLobby({openCall=false}={}){
   if(state.lobbyEntering)return;
   state.lobbyEntering=true;
   state.mode="together";
@@ -668,10 +674,17 @@ async function enterLobby(){
   show("lobbyView");
   $("lobbyTitle").textContent="Opening your movie-night lobby…";
   try{
+    const lobby=await callLobby("join");
+    if(state.mode!=="together"||state.lobbyLeaving){if(lobby?.joined)await callLobby("leave");return;}
+    state.lobby=lobby;
+    if(lobby?.joined)connectLobbyCall().catch(err=>console.warn("Call:",err));
+    if(openCall)cinemaCall.open();
+    renderLobby();
     await refreshMovies();
-    await receiveLobby(await callLobby("join"));
+    if(state.mode==="together")await receiveLobby(await callLobby("status"));
   }catch(err){
     inform(err?.message||"Unable to join the lobby.");
+    await leaveLobby(true);
     showExperienceChooser();
   }finally{state.lobbyEntering=false;}
 }
@@ -682,22 +695,28 @@ async function chooseLobbyMovie(action,path){
   }catch(err){inform(err?.message||"Couldn't update your choice.");}
 }
 async function leaveLobby(silent=false){
+  state.lobbyLeaving=true;
+  await disconnectLobbyCall();
   if(state.lobby?.joined){
     try{await callLobby("leave");}
     catch(err){if(!silent)inform(err?.message||"Couldn't leave the lobby.");}
   }
   state.lobby=null;
   state.lobbyRenderKey="";
+  state.lobbyLeaving=false;
 }
 async function pollLobby(heartbeat=false){
-  if(state.mode!=="together"||state.lobbyPolling||state.joining||
+  if(state.mode!=="together"||state.lobbyPolling||state.joining||state.lobbyLeaving||
     ($("watchView").hidden && $("lobbyView").hidden))return;
   state.lobbyPolling=true;
   try{
     const data=await callLobby(heartbeat?"heartbeat":"status");
+    if(state.lobbyLeaving||state.mode!=="together")return;
     if(!data?.joined && !$("lobbyView").hidden){
+      await disconnectLobbyCall();
       await receiveLobby(await callLobby("join"));
     }else if(!data?.joined&&!$("watchView").hidden){
+      await disconnectLobbyCall();
       await leaveCinema();
       show("lobbyView");
       await receiveLobby(await callLobby("join"));
@@ -746,7 +765,6 @@ async function enterCinema(){
   }finally{state.joining=false;}
 }
 async function leaveCinema(){
-  cinemaCall.detach();
   if(state.mode==="solo")storeSoloProgress(true);
   resetPlayerControls();
   try{sessionStorage.removeItem("cinema-open-watch");}catch(_){}
@@ -907,14 +925,53 @@ function updateClock(){
   $("duration").textContent=formatTime(length);
   $("seekBar").setAttribute("aria-valuetext",formatTime(position)+(length?" of "+formatTime(length):""));
 }
+// One signaling/presence channel spans the entire Together experience.
+const CALL_TOPIC="lobby:00000000-0000-0000-0000-000000000001";
+async function connectLobbyCall(){
+  if(state.callChannel||state.callConnecting||state.mode!=="together"||!state.lobby?.joined||state.lobbyLeaving)return;
+  state.callConnecting=true;
+  const generation=++state.callGeneration;
+  try{
+    const {data:{session}}=await db.auth.getSession();
+    if(!session?.access_token)throw Error("Guest session expired.");
+    await db.realtime.setAuth(session.access_token);
+    if(generation!==state.callGeneration||state.mode!=="together"||!state.lobby?.joined)return;
+    const channel=db.channel(CALL_TOPIC,{config:{private:true,broadcast:{ack:true,self:false},presence:{key:state.user.id}}});
+    state.callChannel=channel;
+    cinemaCall.attach(channel);
+    channel
+      .on("broadcast",{event:"cinema-call-v1"},({payload})=>cinemaCall.onMessage(payload,channel))
+      .on("presence",{event:"sync"},()=>{
+        if(state.callChannel!==channel)return;
+        const partner=state.persona==="Kittu"?"Subbu":"Kittu";
+        const present=Object.values(channel.presenceState()||{}).flat().some(p=>p.persona===partner);
+        cinemaCall.setPartnerPresent(present);
+      });
+    channel.subscribe(async(status,error)=>{
+      if(state.callChannel!==channel)return;
+      if(status==="SUBSCRIBED"){
+        cinemaCall.setReady(true);
+        try{await channel.track({id:state.user.id,persona:state.persona});}catch(err){console.warn("Call presence:",err);}
+      }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
+        cinemaCall.setReady(false);
+        console.warn("Call channel:",status,error?.message);
+      }
+    });
+  }finally{if(generation===state.callGeneration)state.callConnecting=false;}
+}
+async function disconnectLobbyCall(){
+  ++state.callGeneration;state.callConnecting=false;
+  const channel=state.callChannel;state.callChannel=null;
+  cinemaCall.detach();
+  if(channel){try{await db.removeChannel(channel);}catch(err){console.warn("Call channel:",err);}}
+}
+
 async function subscribeCinema(id){
   const {data:{session}}=await db.auth.getSession();
   if(!session?.access_token)throw Error("Guest session expired.");
   await db.realtime.setAuth(session.access_token);
-  const channel=db.channel("watch:"+id,{config:{private:true,broadcast:{ack:true,self:false},presence:{key:state.user.id}}});
-  cinemaCall.attach(channel);
+  const channel=db.channel("watch:"+id,{config:{private:true,presence:{key:state.user.id}}});
   channel
-    .on("broadcast",{event:"cinema-call-v1"},({payload})=>cinemaCall.onMessage(payload,channel))
     .on("postgres_changes",{event:"UPDATE",schema:"public",table:"watch_rooms",filter:"id=eq."+id},
       ({new:incoming})=>applyRoom(incoming).catch(console.error))
     .on("postgres_changes",{event:"INSERT",schema:"public",table:"watch_chat_messages",filter:"room_id=eq."+id},
@@ -928,14 +985,12 @@ async function subscribeCinema(id){
   channel.subscribe(async (status,error)=>{
     if(state.channel!==channel)return;
     if(status==="SUBSCRIBED"){
-      cinemaCall.setReady(true);
       await channel.track({id:state.user.id,persona:state.persona});
       $("connectionState").classList.add("connected");
       $("connectionText").textContent="In sync";
       try{await applyRoom(await fetchRoom(id));}catch(err){console.warn(err);}
       loadNewChat(id).catch(err=>console.warn("Chat refresh:",err));
     }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-      cinemaCall.setReady(false);
       $("connectionState").classList.remove("connected");
       $("connectionText").textContent="Reconnecting…";
       console.warn("Realtime:",error?.message);
@@ -1119,6 +1174,7 @@ function bindEvents(){
   $("switchProfileBtn").addEventListener("click",switchProfile);
   $("soloModeBtn").addEventListener("click",()=>showHome().catch(err=>inform(err.message)));
   $("togetherModeBtn").addEventListener("click",()=>enterLobby().catch(err=>inform(err.message)));
+  $("callModeBtn").addEventListener("click",()=>enterLobby({openCall:true}).catch(err=>inform(err.message)));
   $("soloBackBtn").addEventListener("click",()=>returnToChoices().catch(err=>inform(err.message)));
   $("leaveLobbyBtn").addEventListener("click",()=>returnToChoices().catch(err=>inform(err.message)));
   $("watchTogetherBtn").addEventListener("click",()=>{
@@ -1346,7 +1402,7 @@ function bindEvents(){
   });
   db.auth.onAuthStateChange(event=>{
     if(event==="SIGNED_OUT" && state.user){
-      cinemaCall.detach();
+      disconnectLobbyCall().catch(console.warn);
       state.user=null;state.persona=null;state.room=null;show("loginView");
     }
   });
